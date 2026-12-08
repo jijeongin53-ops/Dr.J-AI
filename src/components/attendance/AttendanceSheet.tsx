@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { GOOGLE_SHEET_URL } from '@/lib/constants';
+import { AdminPushComposer, PushComposerPreset } from './AdminPushComposer';
 
 interface AttendanceSheetProps {
   currentUser: MemberUser | null;
@@ -95,6 +96,17 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
   // 관리자가 그리드에서 특정 강의를 클릭했을 때 해당 강의의 출석 인원을 보여주는 상태
   const [selectedAdminLectureId, setSelectedAdminLectureId] = useState<string | null>(null);
   const [lectureRosterFilter, setLectureRosterFilter] = useState<'present' | 'entered' | 'all'>('present');
+  const [pushPreset, setPushPreset] = useState<PushComposerPreset | null>(null);
+
+  const triggerPushPreset = (preset: Omit<PushComposerPreset, 'nonce'>) => {
+    setPushPreset({ ...preset, nonce: Date.now() });
+    if (typeof document !== 'undefined') {
+      const el = document.getElementById('admin-push-composer');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  };
 
   const isAdmin =
     currentUser?.role === 'admin' ||
@@ -361,54 +373,19 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
 
         {/* 관리자: 출석 세션 액션 바 */}
         {isAdmin ? (
-          <div className="pt-1">
-            {activeSession ? (
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-carrot animate-ping" />
-                  <div>
-                    <p className="text-xs font-bold text-gray-950">
-                      진행 중인 출석 체크: {activeSession.title}
-                    </p>
-                    <p className="text-[11px] text-gray-500">
-                      회원들이 앱에서 직접 출석 체크 버튼을 누르고 있습니다.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleStopSession}
-                  disabled={actionLoading}
-                  className="px-4 py-2 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
-                >
-                  <StopCircle className="w-4 h-4 text-red-400" />
-                  <span>출석 체크 마감하기</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row items-center gap-2">
-                <input
-                  type="text"
-                  value={sessionTitle}
-                  onChange={(e) => setSessionTitle(e.target.value)}
-                  placeholder="강의명 또는 출석 체크 제목 입력..."
-                  className="flex-1 w-full px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-carrot font-medium"
-                />
-                <button
-                  onClick={handleStartSession}
-                  disabled={actionLoading}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-carrot hover:bg-blue-600 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition shadow-sm shrink-0"
-                >
-                  {actionLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  <span>📢 전체 회원 출석 푸시 시작</span>
-                </button>
-              </div>
-            )}
-          </div>
+          <AdminPushComposer
+            currentUser={currentUser}
+            allUsers={roster.map((r) => r.user)}
+            rooms={myRooms.map((r) => ({
+              lectureId: r.lectureId,
+              title: r.title,
+              category: r.category,
+              activeCount: r.activeCount,
+              maxAttendees: r.maxAttendees,
+            }))}
+            preset={pushPreset}
+            onSentOrStopped={fetchAttendance}
+          />
         ) : (
           /* 일반 회원일 때 전체 공통 출석 체크 배너 (활성화 시) */
           activeSession && (
@@ -810,17 +787,37 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                           </td>
                           <td className="py-3 px-4 text-gray-500 text-[11px]">{checkedAt}</td>
                           <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleManualToggle(user.id, isPresent, selectedRoom.lectureId)}
-                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition border ${
-                                isPresent
-                                  ? 'border-gray-200 bg-white text-gray-600 hover:bg-red-50 hover:text-red-600'
-                                  : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold'
-                              }`}
-                            >
-                              {isPresent ? '결석으로 변경' : '출석 처리'}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  triggerPushPreset({
+                                    targetType: 'members',
+                                    targetMember: user,
+                                    kind: 'room_invite',
+                                    inviteLecture: {
+                                      lectureId: selectedRoom.lectureId,
+                                      title: selectedRoom.title,
+                                    },
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 transition"
+                                title={`${user.name}님에게 이 강의실 초대/맞춤 푸시 보내기`}
+                              >
+                                📨 푸시
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleManualToggle(user.id, isPresent, selectedRoom.lectureId)}
+                                className={`px-3 py-1 rounded-lg text-xs font-semibold transition border ${
+                                  isPresent
+                                    ? 'border-gray-200 bg-white text-gray-600 hover:bg-red-50 hover:text-red-600'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold'
+                                }`}
+                              >
+                                {isPresent ? '결석으로 변경' : '출석 처리'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -914,7 +911,7 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                       </div>
 
                       {/* 하단 출석 인원 보기 버튼 */}
-                      <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-1.5">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -922,15 +919,32 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                             setSelectedAdminLectureId(room.lectureId);
                             setLectureRosterFilter('present');
                           }}
-                          className="flex-1 py-2.5 px-3 rounded-xl bg-carrot group-hover:bg-blue-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs"
+                          className="flex-1 py-2.5 px-2.5 rounded-xl bg-carrot group-hover:bg-blue-600 text-white text-xs font-bold flex items-center justify-center gap-1 transition shadow-sm"
                         >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          <span>출석 인원 보기 ({checkedCount}명)</span>
+                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">출석 인원 ({checkedCount}명)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerPushPreset({
+                              kind: 'room_invite',
+                              inviteLecture: {
+                                lectureId: room.lectureId,
+                                title: room.title,
+                              },
+                            });
+                          }}
+                          className="py-2.5 px-2.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-bold transition shrink-0"
+                          title="이 강의실 초대 푸시 보내기"
+                        >
+                          초대 푸시
                         </button>
                         <Link
                           href={`/lectures/${room.lectureId}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="py-2.5 px-3 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-600 text-xs font-semibold transition shrink-0"
+                          className="py-2.5 px-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-600 text-xs font-semibold transition shrink-0"
                           title="강의실 페이지로 이동"
                         >
                           강의실
@@ -1226,17 +1240,32 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                             {record?.checkedAt || '-'}
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleManualToggle(user.id, isPresent)}
-                              className={`px-3 py-1 rounded-lg text-xs font-semibold transition border ${
-                                isPresent
-                                  ? 'border-gray-200 bg-white text-gray-600 hover:bg-red-50 hover:text-red-600'
-                                  : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold'
-                              }`}
-                            >
-                              {isPresent ? '결석으로 변경' : '출석 처리'}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  triggerPushPreset({
+                                    targetType: 'members',
+                                    targetMember: user,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-blue-200 bg-blue-50 text-carrot hover:bg-blue-100 transition"
+                                title={`${user.name}님에게 개별 맞춤 푸시 보내기`}
+                              >
+                                📨 개별 푸시
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleManualToggle(user.id, isPresent)}
+                                className={`px-3 py-1 rounded-lg text-xs font-semibold transition border ${
+                                  isPresent
+                                    ? 'border-gray-200 bg-white text-gray-600 hover:bg-red-50 hover:text-red-600'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold'
+                                }`}
+                              >
+                                {isPresent ? '결석으로 변경' : '출석 처리'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );

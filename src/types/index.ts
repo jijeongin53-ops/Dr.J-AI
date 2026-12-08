@@ -175,3 +175,33 @@ export interface SheetMonitoringBundle {
   }>;
   syncedAt: string;
 }
+
+// 맞춤형 실시간 푸시 알림 타입 (전체 / 등급별 / 회원별 발송, 맞춤 본문, URL, 강의실 초대 지원)
+export type PushKind = 'attendance' | 'room_invite' | 'custom_notice';
+export type PushTargetType = 'all' | 'roles' | 'members';
+
+export interface PushRecipientRef {
+  id?: string;
+  name: string;
+  phoneNumber?: string;
+  phoneLast4?: string;
+}
+
+export interface CustomPushMessage {
+  id: string;
+  kind: PushKind;
+  title: string;
+  message: string;
+  targetType: PushTargetType;
+  targetRoles?: MemberRole[];
+  targetMembers?: PushRecipientRef[];
+  linkUrl?: string;
+  linkLabel?: string;
+  inviteLectureId?: string;
+  inviteLectureTitle?: string;
+  includeAttendanceCheck?: boolean;
+  attendanceSessionId?: string;
+  createdAt: string;
+  isActive: boolean;
+  senderName?: string;
+}

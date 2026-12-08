@@ -438,7 +438,8 @@ export async function saveRecordToSheetStore(
     | '__LECTURE__'
     | '__LECTURE_DELETE__'
     | '__ROOM_EVENT__'
-    | '__ATTENDANCE_EVENT__',
+    | '__ATTENDANCE_EVENT__'
+    | '__PUSH_EVENT__',
   subKey: string,
   userName: string,
   payloadObj: any,
