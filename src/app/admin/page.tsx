@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { MemberUser, Lecture, MemberLoginLog } from '@/types';
+import {
+  MemberUser,
+  Lecture,
+  MemberLoginLog,
+  LectureReview,
+  Comment,
+  DrJQuestion,
+  ChatMessage,
+} from '@/types';
 import { getCurrentUser } from '@/lib/auth';
 import { initialUsers, initialLectures } from '@/lib/mockData';
 import { MemberManager } from '@/components/admin/MemberManager';
@@ -9,11 +17,11 @@ import { LectureUploader } from '@/components/admin/LectureUploader';
 import { AttendanceSheet } from '@/components/attendance/AttendanceSheet';
 import { LoginStatusManager } from '@/components/admin/LoginStatusManager';
 import { GoogleSheetConnector } from '@/components/admin/GoogleSheetConnector';
+import { EducationGrantAnalytics } from '@/components/admin/EducationGrantAnalytics';
 import {
   AdminOverviewGrid,
   AttendanceAnalyticsPanel,
   MemberAnalyticsPanel,
-  MonitoringAnalyticsPanel,
   AdminRoomSummary,
 } from '@/components/admin/AdminDashboardVisuals';
 import {
@@ -51,6 +59,14 @@ export default function AdminPage() {
   const [lectures, setLectures] = useState<Lecture[]>(initialLectures);
   const [rooms, setRooms] = useState<AdminRoomSummary[]>([]);
   const [loginLogs, setLoginLogs] = useState<MemberLoginLog[]>([]);
+  const [reviews, setReviews] = useState<LectureReview[]>([]);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [questions, setQuestions] = useState<DrJQuestion[]>([]);
+  const [chats, setChats] = useState<ChatMessage[]>([]);
+  const [attendanceEvents, setAttendanceEvents] = useState<
+    Array<{ id: string; lectureId?: string; userName: string; timestamp: string; detail: string }>
+  >([]);
+  const [syncedAt, setSyncedAt] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [syncingVideo, setSyncingVideo] = useState(false);
@@ -86,6 +102,14 @@ export default function AdminPage() {
       if (lectureData?.lectures && Array.isArray(lectureData.lectures)) setLectures(lectureData.lectures);
       if (attendanceData?.myRooms && Array.isArray(attendanceData.myRooms)) setRooms(attendanceData.myRooms);
       if (activityData?.logs && Array.isArray(activityData.logs)) setLoginLogs(activityData.logs);
+      if (activityData?.reviews && Array.isArray(activityData.reviews)) setReviews(activityData.reviews);
+      if (activityData?.comments && Array.isArray(activityData.comments)) setComments(activityData.comments);
+      if (activityData?.questions && Array.isArray(activityData.questions)) setQuestions(activityData.questions);
+      if (activityData?.chats && Array.isArray(activityData.chats)) setChats(activityData.chats);
+      if (activityData?.attendanceEvents && Array.isArray(activityData.attendanceEvents)) {
+        setAttendanceEvents(activityData.attendanceEvents);
+      }
+      if (activityData?.syncedAt) setSyncedAt(activityData.syncedAt);
     } catch (_) {
     } finally {
       setLoading(false);
@@ -530,6 +554,12 @@ export default function AdminPage() {
               lectures={lectures}
               rooms={rooms}
               loginLogs={loginLogs}
+              extraMonitoring={{
+                reviewCount: reviews.length,
+                questionCount: questions.length,
+                commentCount: comments.length,
+                attendanceCount: attendanceEvents.length,
+              }}
               loading={loading}
               onSelectPart={(part) => handleNavigateView(part)}
             />
@@ -559,8 +589,37 @@ export default function AdminPage() {
         {/* [상세 페이지 3]: 구글 시트 [회원 로그인 현황] 실시간 모니터링 테이블 + 활동 시각화 */}
         {activeView === 'monitoring' && (
           <div className="space-y-6 animate-fadeIn">
-            <MonitoringAnalyticsPanel logs={loginLogs} />
-            <LoginStatusManager initialLogs={loginLogs} onLogsChange={setLoginLogs} />
+            <EducationGrantAnalytics
+              users={users}
+              lectures={lectures}
+              rooms={rooms}
+              logs={loginLogs}
+              reviews={reviews}
+              comments={comments}
+              questions={questions}
+              chats={chats}
+              attendanceEvents={attendanceEvents}
+              syncedAt={syncedAt}
+            />
+            <LoginStatusManager
+              initialLogs={loginLogs}
+              users={users}
+              lectures={lectures}
+              rooms={rooms}
+              reviews={reviews}
+              comments={comments}
+              questions={questions}
+              attendanceEvents={attendanceEvents}
+              onLogsChange={setLoginLogs}
+              onBundleChange={(b) => {
+                if (b.reviews) setReviews(b.reviews);
+                if (b.comments) setComments(b.comments);
+                if (b.questions) setQuestions(b.questions);
+                if (b.chats) setChats(b.chats);
+                if (b.attendanceEvents) setAttendanceEvents(b.attendanceEvents);
+                if (b.syncedAt) setSyncedAt(b.syncedAt);
+              }}
+            />
           </div>
         )}
 

@@ -147,3 +147,31 @@ export interface MemberLoginLog {
   roomStatus: string; // 강의실 입장 현황 (시간 및 강의명)
   downloadStatus: string; // 자료 다운로드 현황 (시간 및 자료명)
 }
+
+// 세분화된 구글 시트 실시간 활동 이벤트 유형
+export type SheetEventCategory =
+  | 'login'
+  | 'room_entry'
+  | 'attendance'
+  | 'download'
+  | 'review'
+  | 'question'
+  | 'comment'
+  | 'chat';
+
+// 구글 시트 다중 탭 통합 모니터링 번들 인터페이스 (교육 지원사업 증빙 및 실시간 세분화 모니터링용)
+export interface SheetMonitoringBundle {
+  logs: MemberLoginLog[];
+  reviews: LectureReview[];
+  comments: Comment[];
+  questions: DrJQuestion[];
+  chats: ChatMessage[];
+  attendanceEvents: Array<{
+    id: string;
+    lectureId?: string;
+    userName: string;
+    timestamp: string;
+    detail: string;
+  }>;
+  syncedAt: string;
+}

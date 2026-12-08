@@ -4,15 +4,17 @@ import {
   recordLectureRoomEntry,
   recordMaterialDownload,
   getLoginLogs,
+  getSheetMonitoringBundle,
 } from '@/lib/google/sheets';
 
 // [회원 로그인 현황 조회 API]
 export async function GET() {
   try {
-    const logs = await getLoginLogs();
-    return NextResponse.json({ logs });
+    const bundle = await getSheetMonitoringBundle();
+    return NextResponse.json(bundle);
   } catch (error) {
-    return NextResponse.json({ error: '로그인 현황 조회 실패' }, { status: 500 });
+    const logs = await getLoginLogs().catch(() => []);
+    return NextResponse.json({ logs }, { status: 200 });
   }
 }
 

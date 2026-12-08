@@ -176,6 +176,12 @@ interface AdminOverviewGridProps {
   lectures: Lecture[];
   rooms: AdminRoomSummary[];
   loginLogs: MemberLoginLog[];
+  extraMonitoring?: {
+    reviewCount: number;
+    questionCount: number;
+    commentCount: number;
+    attendanceCount: number;
+  };
   loading?: boolean;
   onSelectPart: (part: MainAdminPart) => void;
 }
@@ -185,6 +191,7 @@ export function AdminOverviewGrid({
   lectures,
   rooms,
   loginLogs,
+  extraMonitoring,
   loading,
   onSelectPart,
 }: AdminOverviewGridProps) {
@@ -314,7 +321,7 @@ export function AdminOverviewGrid({
     const loginCount = loginLogs.length;
     let roomEntryCount = 0;
     let downloadCount = 0;
-    const uniqueUsers = new Set<string>();
+    const userActCounter: Record<string, number> = {};
 
     // 시간대 슬롯 (6개 구간: 00-04, 04-08, 08-12, 12-16, 16-20, 20-24)
     const timeSlots = [
@@ -327,9 +334,14 @@ export function AdminOverviewGrid({
     ];
 
     loginLogs.forEach((log) => {
-      if (log.userName) uniqueUsers.add(log.userName.trim());
-      roomEntryCount += countLogItems(log.roomStatus);
-      downloadCount += countLogItems(log.downloadStatus);
+      const rCnt = countLogItems(log.roomStatus);
+      const dCnt = countLogItems(log.downloadStatus);
+      roomEntryCount += rCnt;
+      downloadCount += dCnt;
+      if (log.userName) {
+        const u = log.userName.trim();
+        userActCounter[u] = (userActCounter[u] || 0) + 1 + rCnt + dCnt;
+      }
 
       // 시간 추출 (예: 2026-10-20 19:42:11)
       const timeMatch = (log.loginAt || '').match(/(\d{1,2}):\d{2}/);
@@ -344,21 +356,43 @@ export function AdminOverviewGrid({
       }
     });
 
-    const totalEvents = loginCount + roomEntryCount + downloadCount;
+    const roomCheckedTotal = rooms.reduce(
+      (s, r) => s + (r.checkedInCount ?? r.checkedInUsers?.length ?? 0),
+      0
+    );
+    const attTotal = Math.max(roomCheckedTotal, extraMonitoring?.attendanceCount || 0);
+    const feedbackTotal =
+      (extraMonitoring?.reviewCount || 0) +
+      (extraMonitoring?.questionCount || 0) +
+      (extraMonitoring?.commentCount || 0);
+
+    const learningTotal = roomEntryCount + attTotal;
+    const totalEvents = loginCount + learningTotal + downloadCount + feedbackTotal;
+    const uniqueUserCount = Object.keys(userActCounter).length;
+    const returningCount = Object.values(userActCounter).filter((c) => c >= 2).length;
+    const retentionRate =
+      uniqueUserCount > 0 ? Math.round((returningCount / uniqueUserCount) * 100) : 0;
+    const estimatedManHours = ((Math.max(learningTotal, attendanceMetrics.totalEntered) * 45) / 60).toFixed(1);
+
     const maxSlot = Math.max(1, ...timeSlots.map((s) => s.count));
 
     const activitySegments: DonutSegment[] = [
       { label: '접속 로그인', value: loginCount, color: '#3B82F6' },
-      { label: '강의실 입장', value: roomEntryCount, color: '#8B5CF6' },
-      { label: '자료 다운로드', value: downloadCount, color: '#10B981' },
+      { label: '수강·출석', value: learningTotal, color: '#8B5CF6' },
+      { label: '교안 다운로드', value: downloadCount, color: '#10B981' },
+      { label: '후기·멘토링', value: feedbackTotal, color: '#F59E0B' },
     ];
 
     return {
       loginCount,
       roomEntryCount,
+      learningTotal,
       downloadCount,
+      feedbackTotal,
       totalEvents,
-      uniqueUserCount: uniqueUsers.size,
+      uniqueUserCount,
+      retentionRate,
+      estimatedManHours,
       activitySegments,
       timeSlots: timeSlots.map((s) => ({
         ...s,
@@ -366,7 +400,7 @@ export function AdminOverviewGrid({
       })),
       recentLogs: loginLogs.slice(0, 2),
     };
-  }, [loginLogs]);
+  }, [loginLogs, rooms, extraMonitoring, attendanceMetrics.totalEntered]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -734,11 +768,11 @@ export function AdminOverviewGrid({
               size={104}
               strokeWidth={12}
               centerTitle={`${sheetMetrics.totalEvents}건`}
-              centerSub={`활동회원 ${sheetMetrics.uniqueUserCount}명`}
+              centerSub="5개 시트 통합"
             />
 
-            <div className="flex-1 space-y-2">
-              <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-100">
+            <div className="flex-1 space-y-1.5">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white border border-gray-100">
                 <span className="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-blue-500" />
                   접속 로그인
@@ -747,41 +781,65 @@ export function AdminOverviewGrid({
                   {sheetMetrics.loginCount}건
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-100">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white border border-gray-100">
                 <span className="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-purple-500" />
-                  강의실 입장
+                  강의수강 · 출석
                 </span>
                 <span className="text-xs font-black text-purple-700">
-                  {sheetMetrics.roomEntryCount}건
+                  {sheetMetrics.learningTotal}건
                 </span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-100">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white border border-gray-100">
                 <span className="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  자료 다운로드
+                  교안 다운로드
                 </span>
                 <span className="text-xs font-black text-emerald-700">
                   {sheetMetrics.downloadCount}건
                 </span>
               </div>
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white border border-gray-100">
+                <span className="text-[11px] font-semibold text-gray-600 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  만족도 · 멘토링
+                </span>
+                <span className="text-xs font-black text-amber-700">
+                  {sheetMetrics.feedbackTotal}건
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* 시간대별 접속 분포 차트 + 최신 실시간 스트림 */}
+          {/* 교육사업 핵심 증빙 지표 미니 배지 + 시간대별 접속 분포 차트 */}
           <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-100 flex items-center justify-between">
+                <span className="text-[10px] font-bold text-indigo-700">누적 학습시수</span>
+                <strong className="text-xs font-black text-indigo-950">
+                  {sheetMetrics.estimatedManHours}h
+                </strong>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
+                <span className="text-[10px] font-bold text-emerald-700">재참여 리텐션</span>
+                <strong className="text-xs font-black text-emerald-950">
+                  {sheetMetrics.retentionRate}%
+                </strong>
+              </div>
+            </div>
+
             <div className="p-3 rounded-xl bg-gray-50/80 border border-gray-100">
               <div className="flex items-center justify-between text-[11px] mb-2">
                 <span className="font-bold text-gray-700 flex items-center gap-1">
                   <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
-                  시간대별 회원 접속 패턴
+                  시간대별 학습 골든타임 패턴
                 </span>
-                <span className="text-[10px] text-gray-400">24시간 구간 분석</span>
+                <span className="text-[10px] text-gray-400">24시간 구간</span>
               </div>
-              <div className="grid grid-cols-6 gap-1.5 items-end h-14 pt-2">
+              <div className="grid grid-cols-6 gap-1.5 items-end h-12 pt-1">
                 {sheetMetrics.timeSlots.map((slot) => (
                   <div key={slot.label} className="flex flex-col items-center gap-1">
-                    <div className="w-full h-8 bg-indigo-100/70 rounded-t-md flex items-end overflow-hidden">
+                    <div className="w-full h-7 bg-indigo-100/70 rounded-t-md flex items-end overflow-hidden">
                       <div
                         className="w-full bg-indigo-500 rounded-t-md transition-all duration-500"
                         style={{ height: `${Math.max(slot.count > 0 ? 20 : 6, slot.pct)}%` }}
@@ -794,37 +852,13 @@ export function AdminOverviewGrid({
                 ))}
               </div>
             </div>
-
-            {/* 최근 로그 미니 프리뷰 (최대 2줄) */}
-            <div className="space-y-1">
-              {sheetMetrics.recentLogs.length === 0 ? (
-                <p className="text-[11px] text-gray-400 text-center py-1">
-                  {loading ? '실시간 시트 로그 수신 중...' : '기록된 접속 로그가 표시됩니다.'}
-                </p>
-              ) : (
-                sheetMetrics.recentLogs.map((log, i) => (
-                  <div
-                    key={log.id || i}
-                    className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded-lg bg-gray-50 text-gray-600"
-                  >
-                    <span className="font-bold text-gray-800 truncate flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
-                      {log.userName}
-                    </span>
-                    <span className="text-[10px] font-mono text-gray-400 shrink-0">
-                      {log.loginAt}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </div>
 
         {/* 하단 클릭 유도 바 */}
         <div className="mt-5 pt-3.5 border-t border-gray-100 flex items-center justify-between text-xs">
           <span className="text-gray-500 font-medium">
-            접속 · 입장 · 다운로드 초 단위 기록
+            교육사업 성과분석 · CSV 증빙 추출
           </span>
           <span className="font-bold text-indigo-600 group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
             <span>상세 페이지 열기</span>

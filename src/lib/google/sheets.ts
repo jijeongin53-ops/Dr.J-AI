@@ -1196,5 +1196,130 @@ export async function getLoginLogs(): Promise<MemberLoginLog[]> {
       console.warn('[Google Sheets] 로그인 현황 조회 실패:', e.message);
     }
   }
+
+  // gviz 폴백 조회 ('회원 로그인 현황' 탭 직접 읽기)
+  try {
+    const gvizUrl = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(
+      '회원 로그인 현황'
+    )}&_t=${Date.now()}`;
+    const res = await fetch(gvizUrl, { cache: 'no-store' });
+    if (res.ok) {
+      const text = await res.text();
+      const jsonMatch = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?/);
+      if (jsonMatch && jsonMatch[1]) {
+        const parsed = JSON.parse(jsonMatch[1]);
+        const rows = parsed?.table?.rows || [];
+        const gvizLogs: MemberLoginLog[] = rows
+          .map((r: any, idx: number) => {
+            const c = r.c || [];
+            const userName = String(c[0]?.v || '').trim();
+            const loginAt = String(c[1]?.f || c[1]?.v || '').trim();
+            const roomStatus = String(c[2]?.v || '-').trim();
+            const downloadStatus = String(c[3]?.v || '-').trim();
+            return {
+              id: `gviz_log_${idx + 1}`,
+              userName,
+              loginAt,
+              roomStatus,
+              downloadStatus,
+            };
+          })
+          .filter((l: MemberLoginLog) => l.userName && l.userName !== '회원명');
+        if (gvizLogs.length > 0) {
+          inMemoryLoginLogs = gvizLogs;
+          return gvizLogs;
+        }
+      }
+    }
+  } catch (_) {}
+
   return inMemoryLoginLogs;
+}
+
+/**
+ * 구글 시트 전체 탭 통합 실시간 모니터링 번들 조회
+ * - [회원 로그인 현황]: 접속 / 강의실 입장 / 자료 다운로드
+ * - [DrJ_질문함] & 브릿지 스토어: 수강 후기(평점) / 학습 댓글 / 1:1 멘토링 질문 / 실시간 채팅 / 출석 이벤트
+ */
+export async function getSheetMonitoringBundle() {
+  const [logs, reviews, comments, chats] = await Promise.all([
+    getLoginLogs(),
+    getReviews(),
+    getComments(),
+    getChats(),
+  ]);
+
+  const questions: DrJQuestion[] = [...inMemoryDrJQuestions];
+  const attendanceEvents: Array<{
+    id: string;
+    lectureId?: string;
+    userName: string;
+    timestamp: string;
+    detail: string;
+  }> = [];
+
+  try {
+    const gvizUrl = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(
+      'DrJ_질문함'
+    )}&_t=${Date.now()}`;
+    const res = await fetch(gvizUrl, { cache: 'no-store' });
+    if (res.ok) {
+      const text = await res.text();
+      const jsonMatch = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);?/);
+      if (jsonMatch && jsonMatch[1]) {
+        const parsed = JSON.parse(jsonMatch[1]);
+        const rows = parsed?.table?.rows || [];
+        rows.forEach((r: any, idx: number) => {
+          const c = r.c || [];
+          const createdAt = String(c[0]?.f || c[0]?.v || '').trim();
+          const userName = String(c[1]?.v || '').trim();
+          const phoneOrKey = String(c[2]?.v || '').trim();
+          const emailOrTag = String(c[3]?.v || '').trim();
+          const titleOrJson = String(c[4]?.v || '').trim();
+          const content = String(c[5]?.v || '').trim();
+
+          if (!userName || userName === '성명' || createdAt === '접수일시') return;
+
+          if (!emailOrTag.startsWith('__')) {
+            // 실제 1:1 학습 질문(Dr. J에게 물어봐)
+            const qId = `sheet_q_${idx + 1}`;
+            if (!questions.some((q) => q.title === titleOrJson && q.userName === userName)) {
+              questions.push({
+                id: qId,
+                userName,
+                phoneNumber: phoneOrKey,
+                email: emailOrTag,
+                title: titleOrJson,
+                content,
+                createdAt,
+              });
+            }
+          } else if (emailOrTag === '__ATTENDANCE_EVENT__') {
+            try {
+              const payload = JSON.parse(titleOrJson);
+              if (payload?.type === 'roomCheckIn' || payload?.type === 'checkIn') {
+                attendanceEvents.push({
+                  id: `att_ev_${idx + 1}`,
+                  lectureId: phoneOrKey !== '-' ? phoneOrKey : payload?.lectureId,
+                  userName: payload?.user?.name || payload?.user?.userName || userName,
+                  timestamp: payload?.user?.checkedAt || payload?.record?.checkedAt || createdAt,
+                  detail: content && content !== '-' ? content : '실시간 출석 체크 완료',
+                });
+              }
+            } catch (_) {}
+          }
+        });
+      }
+    }
+  } catch (_) {}
+
+  return {
+    logs,
+    reviews,
+    comments,
+    questions,
+    chats: chats.filter((c) => !c.id.startsWith('chat-1')),
+    attendanceEvents,
+    syncedAt: getKoreanNowString(),
+  };
 }
