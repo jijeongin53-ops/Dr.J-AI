@@ -14,10 +14,22 @@ import {
 } from 'lucide-react';
 import { GOOGLE_SHEET_URL } from '@/lib/constants';
 
-export function LoginStatusManager() {
-  const [logs, setLogs] = useState<MemberLoginLog[]>([]);
-  const [loading, setLoading] = useState(true);
+interface LoginStatusManagerProps {
+  initialLogs?: MemberLoginLog[];
+  onLogsChange?: (logs: MemberLoginLog[]) => void;
+}
+
+export function LoginStatusManager({ initialLogs, onLogsChange }: LoginStatusManagerProps = {}) {
+  const [logs, setLogs] = useState<MemberLoginLog[]>(initialLogs || []);
+  const [loading, setLoading] = useState(!initialLogs || initialLogs.length === 0);
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    if (initialLogs && initialLogs.length > 0) {
+      setLogs(initialLogs);
+      setLoading(false);
+    }
+  }, [initialLogs]);
 
   const fetchLogs = async () => {
     setLoading(true);
@@ -26,6 +38,7 @@ export function LoginStatusManager() {
       const data = await res.json();
       if (res.ok && data.logs) {
         setLogs(data.logs);
+        onLogsChange?.(data.logs);
       }
     } catch (_) {
     } finally {

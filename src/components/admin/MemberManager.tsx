@@ -22,9 +22,10 @@ type SortOrder = 'asc' | 'desc';
 
 interface MemberManagerProps {
   initialUsers: MemberUser[];
+  onUsersChange?: (users: MemberUser[]) => void;
 }
 
-export function MemberManager({ initialUsers }: MemberManagerProps) {
+export function MemberManager({ initialUsers, onUsersChange }: MemberManagerProps) {
   const [users, setUsers] = useState<MemberUser[]>(initialUsers);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -107,6 +108,7 @@ export function MemberManager({ initialUsers }: MemberManagerProps) {
       const data = await res.json();
       if (data.users && Array.isArray(data.users)) {
         setUsers(data.users);
+        onUsersChange?.(data.users);
       }
     } catch (e) {
       console.warn('회원 새로고침 실패:', e);
@@ -138,11 +140,13 @@ export function MemberManager({ initialUsers }: MemberManagerProps) {
       const data = await res.json();
 
       if (res.ok) {
-        setUsers((prev) =>
-          prev.map((u) =>
+        setUsers((prev) => {
+          const next = prev.map((u) =>
             u.id === userId ? { ...u, role, status, rejectionReason } : u
-          )
-        );
+          );
+          onUsersChange?.(next);
+          return next;
+        });
 
         // [요구사항 5]: 관리자 센터에서 승인 완료 시 회원에게 실시간 즉시 반영
         try {

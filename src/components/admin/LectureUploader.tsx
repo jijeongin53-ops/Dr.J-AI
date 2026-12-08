@@ -16,10 +16,11 @@ interface MaterialInputItem {
 
 interface LectureUploaderProps {
   onSuccess?: (newLecture: Lecture) => void;
+  defaultOpen?: boolean;
 }
 
-export function LectureUploader({ onSuccess }: LectureUploaderProps) {
-  const [isOpen, setIsOpen] = useState(false);
+export function LectureUploader({ onSuccess, defaultOpen = false }: LectureUploaderProps) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [loading, setLoading] = useState(false);
 
   // Form states
