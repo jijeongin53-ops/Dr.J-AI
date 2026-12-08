@@ -51,6 +51,38 @@ interface LiveStreamStudioProps {
 type StudioDeviceRole = 'viewer' | 'laptop' | 'phone';
 type LayoutMode = 'pip' | 'split' | 'screenOnly' | 'camOnly';
 
+// 라이브 방송 자동 녹화 및 구글 드라이브 자동 저장 활성화 여부 (현재 중지: 실시간 라이브 방송 시청 전용)
+const LIVE_AUTO_SAVE_ENABLED = false;
+
+// WebRTC 송출 트랙을 Full HD 고화질 비트레이트로 유지하는 헬퍼
+function applyHighQualityWebRtcSender(
+  mediaConn: any,
+  maxBitrateBps: number,
+  degradationPreference: 'maintain-resolution' | 'maintain-framerate' | 'balanced' = 'balanced'
+) {
+  const tune = async () => {
+    try {
+      const pc: RTCPeerConnection | undefined = mediaConn?.peerConnection;
+      if (!pc || typeof pc.getSenders !== 'function') return;
+      const senders = pc.getSenders();
+      for (const sender of senders) {
+        if (sender.track && sender.track.kind === 'video' && typeof sender.getParameters === 'function') {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+          }
+          params.encodings[0].maxBitrate = maxBitrateBps;
+          (params as any).degradationPreference = degradationPreference;
+          await sender.setParameters(params).catch(() => {});
+        }
+      }
+    } catch (_) {}
+  };
+  tune();
+  setTimeout(tune, 1000);
+  setTimeout(tune, 3000);
+}
+
 // PeerJS CDN 동적 로더 (번들 크기 증가 및 SSR 충돌 방지)
 function loadPeerJsScript(): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -318,12 +350,19 @@ export function LiveStreamStudio({
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
         video: {
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30 },
+          width: { ideal: 1920, max: 2560 },
+          height: { ideal: 1080, max: 1440 },
+          frameRate: { ideal: 30, max: 60 },
         },
         audio: true,
       });
+
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (screenTrack && 'contentHint' in screenTrack) {
+        try {
+          screenTrack.contentHint = 'detail';
+        } catch (_) {}
+      }
 
       // 공유 중단 버튼(브라우저 기본 바) 클릭 감지 -> 방송 끄기 및 저장 선택 모달 표시
       displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
@@ -332,11 +371,11 @@ export function LiveStreamStudio({
 
       localScreenStreamRef.current = displayStream;
       setIsScreenSharing(true);
-      setStatusText('🔴 내 노트북 화면을 실시간으로 공유 중입니다');
+      setStatusText('🔴 내 노트북 화면을 실시간으로 공유 중입니다 (Full HD 고화질)');
       attachStreamsToVideoElements();
 
       // 방송 시작 시 다시보기 저장을 위해 백그라운드 자동 녹화 시작
-      if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
+      if (LIVE_AUTO_SAVE_ENABLED && (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive')) {
         startBroadcastRecordingInternal(displayStream);
       }
 
@@ -353,14 +392,16 @@ export function LiveStreamStudio({
           if (localScreenStreamRef.current) {
             connectedViewers.add(conn.peer);
             setViewerCount(connectedViewers.size);
-            hostPeer.call(conn.peer, localScreenStreamRef.current);
+            const mediaConn = hostPeer.call(conn.peer, localScreenStreamRef.current);
+            applyHighQualityWebRtcSender(mediaConn, 4500000, 'maintain-resolution');
           }
         });
         conn.on('data', (data: any) => {
           if (data?.type === 'REQUEST_STREAM' && localScreenStreamRef.current) {
             connectedViewers.add(conn.peer);
             setViewerCount(connectedViewers.size);
-            hostPeer.call(conn.peer, localScreenStreamRef.current);
+            const mediaConn = hostPeer.call(conn.peer, localScreenStreamRef.current);
+            applyHighQualityWebRtcSender(mediaConn, 4500000, 'maintain-resolution');
           }
         });
         conn.on('close', () => {
@@ -396,8 +437,9 @@ export function LiveStreamStudio({
       const camStream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: targetFacingMode,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          frameRate: { ideal: 30 },
         },
         audio: {
           echoCancellation: true,
@@ -411,11 +453,11 @@ export function LiveStreamStudio({
 
       localCamStreamRef.current = camStream;
       setIsCamStreaming(true);
-      setStatusText('🔴 스마트폰 카메라 및 음성을 실시간 송출 중입니다');
+      setStatusText('🔴 스마트폰 카메라 및 음성을 실시간 송출 중입니다 (Full HD 고화질)');
       attachStreamsToVideoElements();
 
       // 방송 시작 시 다시보기 저장을 위해 백그라운드 자동 녹화 시작
-      if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
+      if (LIVE_AUTO_SAVE_ENABLED && (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive')) {
         startBroadcastRecordingInternal(camStream);
       }
 
@@ -432,17 +474,19 @@ export function LiveStreamStudio({
           if (localCamStreamRef.current) {
             connectedViewers.add(conn.peer);
             setViewerCount(connectedViewers.size);
-            hostPeer.call(conn.peer, localCamStreamRef.current);
+            const mediaConn = hostPeer.call(conn.peer, localCamStreamRef.current);
+            applyHighQualityWebRtcSender(mediaConn, 4000000, 'balanced');
           }
         });
         conn.on('data', (data: any) => {
           if (data?.type === 'REQUEST_STREAM' && localCamStreamRef.current) {
             connectedViewers.add(conn.peer);
             setViewerCount(connectedViewers.size);
-            hostPeer.call(conn.peer, localCamStreamRef.current);
-          } else if (data?.type === 'REMOTE_START_RECORD') {
+            const mediaConn = hostPeer.call(conn.peer, localCamStreamRef.current);
+            applyHighQualityWebRtcSender(mediaConn, 4000000, 'balanced');
+          } else if (LIVE_AUTO_SAVE_ENABLED && data?.type === 'REMOTE_START_RECORD') {
             startPhoneRecording();
-          } else if (data?.type === 'REMOTE_STOP_RECORD') {
+          } else if (LIVE_AUTO_SAVE_ENABLED && data?.type === 'REMOTE_STOP_RECORD') {
             stopPhoneRecording(true);
           } else if (data?.type === 'REMOTE_TOGGLE_FACING') {
             toggleCameraFacing();
@@ -492,6 +536,9 @@ export function LiveStreamStudio({
   // 실시간/주기적 구글 드라이브 자동 백업 업로드 헬퍼 (PC·스마트폰 전원 꺼짐 대비 및 방송 종료 시 초고속 완료)
   const syncRecordingToDriveRealtime = useCallback(
     async (forceFinal = false): Promise<string | null> => {
+      if (!LIVE_AUTO_SAVE_ENABLED) {
+        return null;
+      }
       if (isRealtimeSyncingRef.current && realtimeSyncPromiseRef.current && !forceFinal) {
         return realtimeSyncPromiseRef.current;
       }
@@ -582,7 +629,7 @@ export function LiveStreamStudio({
 
   // PC나 스마트폰이 갑자기 꺼지거나 창이 닫힐 때 그때까지 녹화된 영상을 즉시 백그라운드 전송
   useEffect(() => {
-    if (!isRecording) return;
+    if (!LIVE_AUTO_SAVE_ENABLED || !isRecording) return;
     const handleEmergencyFlush = () => {
       if (recordedChunksRef.current.length > 0) {
         syncRecordingToDriveRealtime(true);
@@ -598,6 +645,7 @@ export function LiveStreamStudio({
 
   // 내부 스트림 녹화 시작 헬퍼 (노트북 화면 공유 또는 스마트폰 카메라 스트림)
   const startBroadcastRecordingInternal = (baseStream: MediaStream) => {
+    if (!LIVE_AUTO_SAVE_ENABLED) return;
     try {
       let streamToRecord = baseStream;
 
@@ -608,8 +656,8 @@ export function LiveStreamStudio({
 
       if (recordMode === 'composite' && hasScreen && screenEl && camEl) {
         const canvas = document.createElement('canvas');
-        canvas.width = 1280;
-        canvas.height = 720;
+        canvas.width = 1920;
+        canvas.height = 1080;
         compositeCanvasRef.current = canvas;
         const ctx = canvas.getContext('2d');
 
@@ -622,10 +670,10 @@ export function LiveStreamStudio({
             ctx.drawImage(screenEl, 0, 0, canvas.width, canvas.height);
           }
           if (camEl.readyState >= 2) {
-            const pipW = 320;
-            const pipH = 180;
-            const pipX = canvas.width - pipW - 24;
-            const pipY = canvas.height - pipH - 24;
+            const pipW = 480;
+            const pipH = 270;
+            const pipX = canvas.width - pipW - 32;
+            const pipY = canvas.height - pipH - 32;
             ctx.save();
             ctx.strokeStyle = '#FF6F0F';
             ctx.lineWidth = 4;
@@ -662,15 +710,16 @@ export function LiveStreamStudio({
       recordedMimeTypeRef.current = supportedMime || 'video/webm';
 
       // 빠른 실시간 구글 드라이브 업로드를 위해 최적화된 비트레이트(600kbps 영상 + 64kbps 음성) 적용
+      // -> 고화질(Full HD급 4.5Mbps 영상 + 128kbps 음성) 설정으로 상향
       const recorderOptions: MediaRecorderOptions = supportedMime
         ? {
             mimeType: supportedMime,
-            videoBitsPerSecond: 600000,
-            audioBitsPerSecond: 64000,
+            videoBitsPerSecond: 4500000,
+            audioBitsPerSecond: 128000,
           }
         : {
-            videoBitsPerSecond: 600000,
-            audioBitsPerSecond: 64000,
+            videoBitsPerSecond: 4500000,
+            audioBitsPerSecond: 128000,
           };
 
       const recorder = new MediaRecorder(streamToRecord, recorderOptions);
@@ -800,7 +849,9 @@ export function LiveStreamStudio({
   // ============================================================================
   const handleTurnOffBroadcast = async () => {
     // 1) 진행 중인 녹화를 먼저 안전하게 마무리하여 그때까지의 녹화 Blob 확정
-    await stopPhoneRecording(false);
+    if (LIVE_AUTO_SAVE_ENABLED) {
+      await stopPhoneRecording(false);
+    }
 
     // 2) 노트북 화면 공유 및 스마트폰 카메라 스트림 모두 종료
     stopLaptopScreenShare();
@@ -809,6 +860,13 @@ export function LiveStreamStudio({
     remoteCamStreamRef.current = null;
     setHasRemoteScreen(false);
     setHasRemoteCam(false);
+
+    if (!LIVE_AUTO_SAVE_ENABLED) {
+      setShowEndBroadcastModal(false);
+      setStatusText('실시간 라이브 방송이 종료되었습니다.');
+      return;
+    }
+
     setStatusText('방송이 종료되었습니다. 다시보기 저장 여부를 선택해 주세요.');
 
     // 3) 방송 끄기를 누른 즉시 백그라운드에서 최종 녹화본 구글 드라이브 선제 업로드 시작 (체감 대기시간 단축)
@@ -919,7 +977,7 @@ export function LiveStreamStudio({
 
   // 상단 VideoPlayer 헤더의 [방송 녹화] 버튼 클릭 시 연동 실행
   useEffect(() => {
-    if (externalStartRecordTrigger > 0 && effectiveAdmin) {
+    if (LIVE_AUTO_SAVE_ENABLED && externalStartRecordTrigger > 0 && effectiveAdmin) {
       startPhoneRecording();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1019,22 +1077,24 @@ export function LiveStreamStudio({
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5" />
-                  <span>2. 내 스마트폰 (영상/녹화)</span>
+                  <span>{LIVE_AUTO_SAVE_ENABLED ? '2. 내 스마트폰 (영상/녹화)' : '2. 내 스마트폰 (카메라 송출)'}</span>
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={startPhoneRecording}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition shadow-md ${
-                  isRecording
-                    ? 'bg-amber-500 text-gray-950 animate-pulse'
-                    : 'bg-amber-500 hover:bg-amber-600 text-gray-950'
-                }`}
-              >
-                <CircleDot className="w-4 h-4" />
-                <span>{isRecording ? `⏺ 녹화 중 (${formatTimer(recordingSeconds)})` : '⏺ 방송 녹화'}</span>
-              </button>
+              {LIVE_AUTO_SAVE_ENABLED && (
+                <button
+                  type="button"
+                  onClick={startPhoneRecording}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition shadow-md ${
+                    isRecording
+                      ? 'bg-amber-500 text-gray-950 animate-pulse'
+                      : 'bg-amber-500 hover:bg-amber-600 text-gray-950'
+                  }`}
+                >
+                  <CircleDot className="w-4 h-4" />
+                  <span>{isRecording ? `⏺ 녹화 중 (${formatTimer(recordingSeconds)})` : '⏺ 방송 녹화'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1095,7 +1155,7 @@ export function LiveStreamStudio({
                   <div className="flex items-center gap-2">
                     <Smartphone className="w-4 h-4 text-emerald-400" />
                     <h4 className="text-xs sm:text-sm font-bold text-white">
-                      조건 2. 내 스마트폰 카메라 & 녹화 연결
+                      조건 2. 내 스마트폰 실시간 카메라 연결
                     </h4>
                   </div>
                   {hasRemoteCam && (
@@ -1106,7 +1166,7 @@ export function LiveStreamStudio({
                   )}
                 </div>
                 <p className="text-[11px] text-gray-400 leading-relaxed">
-                  와이파이에 연결된 스마트폰으로 <strong>QR 코드를 스캔</strong>하면 스마트폰이 실시간 카메라 및 녹화기로 즉시 연결됩니다.
+                  와이파이에 연결된 스마트폰으로 <strong>QR 코드를 스캔</strong>하면 스마트폰이 실시간 고화질 카메라로 즉시 연결됩니다.
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -1135,7 +1195,7 @@ export function LiveStreamStudio({
                 <div className="flex items-center gap-2">
                   <Smartphone className="w-4 h-4 text-emerald-400" />
                   <h4 className="text-xs sm:text-sm font-bold text-white">
-                    📱 내 스마트폰 실시간 영상 송출 & 스마트폰 직접 녹화
+                    📱 내 스마트폰 실시간 고화질 영상 송출
                   </h4>
                   {hasRemoteCam && !isCamStreaming && (
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
@@ -1144,7 +1204,7 @@ export function LiveStreamStudio({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {isRecording && (
+                  {LIVE_AUTO_SAVE_ENABLED && isRecording && (
                     <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-xs font-black flex items-center gap-1.5 animate-pulse">
                       <CircleDot className="w-3.5 h-3.5" />
                       <span>REC {formatTimer(recordingSeconds)}</span>
@@ -1171,7 +1231,7 @@ export function LiveStreamStudio({
               )}
 
               {/* 스마트폰 카메라 시작/종료 및 전후면/마이크 제어 */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className={`grid grid-cols-1 ${LIVE_AUTO_SAVE_ENABLED ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1207,14 +1267,16 @@ export function LiveStreamStudio({
                 </div>
 
                 {/* 스마트폰 녹화 시작 버튼 */}
-                <button
-                  type="button"
-                  onClick={startPhoneRecording}
-                  className="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-gray-950 text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-md"
-                >
-                  <CircleDot className="w-4 h-4" />
-                  <span>{isRecording ? `⏺ 녹화 진행 중 (${formatTimer(recordingSeconds)})` : '⏺ 스마트폰 영상 녹화 시작'}</span>
-                </button>
+                {LIVE_AUTO_SAVE_ENABLED && (
+                  <button
+                    type="button"
+                    onClick={startPhoneRecording}
+                    className="py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-gray-950 text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-md"
+                  >
+                    <CircleDot className="w-4 h-4" />
+                    <span>{isRecording ? `⏺ 녹화 진행 중 (${formatTimer(recordingSeconds)})` : '⏺ 스마트폰 영상 녹화 시작'}</span>
+                  </button>
+                )}
 
                 {/* 방송 끄기 (구글 드라이브 저장 / 저장하지 않기 선택) 버튼 */}
                 <button
@@ -1223,45 +1285,47 @@ export function LiveStreamStudio({
                   className="py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-lg ring-2 ring-red-400/50"
                 >
                   <Power className="w-4 h-4" />
-                  <span>⏹ 방송 끄기 (드라이브 다시보기 저장)</span>
+                  <span>{LIVE_AUTO_SAVE_ENABLED ? '⏹ 방송 끄기 (드라이브 다시보기 저장)' : '⏹ 방송 끄기'}</span>
                 </button>
               </div>
 
               {/* 녹화 모드 선택 & 저장된 파일 다시 받기 */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-800 text-[11px] text-gray-400">
-                <div className="flex items-center gap-2">
-                  <span>녹화 방식:</span>
-                  <button
-                    type="button"
-                    onClick={() => setRecordMode('cam')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                      recordMode === 'cam' ? 'bg-emerald-600 text-white' : 'bg-gray-800 text-gray-400'
-                    }`}
-                  >
-                    스마트폰 카메라 단독 녹화
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRecordMode('composite')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition ${
-                      recordMode === 'composite' ? 'bg-emerald-600 text-white' : 'bg-gray-800 text-gray-400'
-                    }`}
-                  >
-                    노트북 화면 + 스마트폰 PIP 합본 녹화
-                  </button>
-                </div>
+              {LIVE_AUTO_SAVE_ENABLED && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-800 text-[11px] text-gray-400">
+                  <div className="flex items-center gap-2">
+                    <span>녹화 방식:</span>
+                    <button
+                      type="button"
+                      onClick={() => setRecordMode('cam')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        recordMode === 'cam' ? 'bg-emerald-600 text-white' : 'bg-gray-800 text-gray-400'
+                      }`}
+                    >
+                      스마트폰 카메라 단독 녹화
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecordMode('composite')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                        recordMode === 'composite' ? 'bg-emerald-600 text-white' : 'bg-gray-800 text-gray-400'
+                      }`}
+                    >
+                      노트북 화면 + 스마트폰 PIP 합본 녹화
+                    </button>
+                  </div>
 
-                {recordedBlobUrl && (
-                  <a
-                    href={recordedBlobUrl}
-                    download={recordedFileName || 'DrJ_라이브녹화본.webm'}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 transition"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>방금 녹화한 영상 스마트폰에 다시 저장</span>
-                  </a>
-                )}
-              </div>
+                  {recordedBlobUrl && (
+                    <a
+                      href={recordedBlobUrl}
+                      download={recordedFileName || 'DrJ_라이브녹화본.webm'}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>방금 녹화한 영상 스마트폰에 다시 저장</span>
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1311,8 +1375,8 @@ export function LiveStreamStudio({
             <h3 className="text-base font-bold text-white">{statusText}</h3>
             <p className="text-xs text-gray-400 leading-relaxed">
               {effectiveAdmin
-                ? '상단의 [💻 내 노트북 화면 공유 시작] 또는 스마트폰에서 [📱 스마트폰 카메라 송출 시작] 버튼을 누르면 실시간 방송이 시작되며, [⏹ 방송 끄기]를 누르면 구글 드라이브 다시보기 저장 창이 나타납니다.'
-                : '모임장(Dr. J)이 노트북 화면 공유 또는 스마트폰 라이브 방송을 시작하면 자동으로 화면이 나타납니다.'}
+                ? '상단의 [💻 내 노트북 화면 공유 시작] 또는 스마트폰에서 [📱 스마트폰 카메라 송출 시작] 버튼을 누르면 Full HD 고화질 실시간 방송이 시작됩니다.'
+                : '모임장(Dr. J)이 노트북 화면 공유 또는 스마트폰 라이브 방송을 시작하면 자동으로 고화질 화면이 나타납니다.'}
             </p>
             {effectiveAdmin && (
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1330,7 +1394,7 @@ export function LiveStreamStudio({
                   className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-xs font-extrabold text-white inline-flex items-center gap-1.5 transition shadow-md"
                 >
                   <Power className="w-3.5 h-3.5" />
-                  <span>⏹ 방송 끄기 (구글 드라이브 저장 선택)</span>
+                  <span>⏹ 방송 끄기</span>
                 </button>
               </div>
             )}
@@ -1416,71 +1480,71 @@ export function LiveStreamStudio({
           <span className="font-medium">{statusText}</span>
         </div>
 
-        {effectiveAdmin && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* 화면 레이아웃 전환 버튼 */}
-            <button
-              type="button"
-              onClick={() => setLayoutMode('pip')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition ${
-                layoutMode === 'pip' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-              }`}
-              title="노트북 화면 크게 + 스마트폰 작은 창(PIP)"
-            >
-              <PictureInPicture2 className="w-3.5 h-3.5" />
-              <span>PIP 합본</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('split')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition ${
-                layoutMode === 'split' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-              }`}
-              title="노트북 화면과 스마트폰 화면 50:50 나란히 보기"
-            >
-              <Columns className="w-3.5 h-3.5" />
-              <span>50:50 분할</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('screenOnly')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                layoutMode === 'screenOnly' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-              }`}
-            >
-              노트북만
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('camOnly')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                layoutMode === 'camOnly' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-              }`}
-            >
-              스마트폰만
-            </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* 화면 레이아웃 전환 버튼 */}
+          <button
+            type="button"
+            onClick={() => setLayoutMode('pip')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition ${
+              layoutMode === 'pip' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            }`}
+            title="노트북 화면 크게 + 스마트폰 작은 창(PIP)"
+          >
+            <PictureInPicture2 className="w-3.5 h-3.5" />
+            <span>PIP 합본</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode('split')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition ${
+              layoutMode === 'split' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            }`}
+            title="노트북 화면과 스마트폰 화면 50:50 나란히 보기"
+          >
+            <Columns className="w-3.5 h-3.5" />
+            <span>50:50 분할</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode('screenOnly')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+              layoutMode === 'screenOnly' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            }`}
+          >
+            노트북만
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayoutMode('camOnly')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+              layoutMode === 'camOnly' ? 'bg-carrot text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            }`}
+          >
+            스마트폰만
+          </button>
 
-            {/* 수강생 소리 켜기/끄기 */}
-            <button
-              type="button"
-              onClick={() => setViewerMuted(!viewerMuted)}
-              className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 transition"
-              title={viewerMuted ? '소리 켜기' : '소리 끄기'}
-            >
-              {viewerMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
-            </button>
+          {/* 수강생 소리 켜기/끄기 */}
+          <button
+            type="button"
+            onClick={() => setViewerMuted(!viewerMuted)}
+            className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 transition"
+            title={viewerMuted ? '소리 켜기' : '소리 끄기'}
+          >
+            {viewerMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+          </button>
 
-            {/* 전체화면 */}
-            <button
-              type="button"
-              onClick={handleFullScreen}
-              className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 transition"
-              title="전체화면"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
+          {/* 전체화면 */}
+          <button
+            type="button"
+            onClick={handleFullScreen}
+            className="p-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 transition"
+            title="전체화면"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </button>
 
-            {/* 하단 상시 노출 방송 끄기 버튼 */}
+          {/* 하단 상시 노출 방송 끄기 버튼 */}
+          {effectiveAdmin && (
             <button
               type="button"
               onClick={handleTurnOffBroadcast}
@@ -1489,8 +1553,8 @@ export function LiveStreamStudio({
               <Power className="w-3.5 h-3.5" />
               <span>⏹ 방송 끄기</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 4. 스마트폰 1초 연결용 QR 코드 모달 */}
@@ -1508,10 +1572,10 @@ export function LiveStreamStudio({
             </div>
             <div>
               <h3 className="text-base font-extrabold text-gray-950">
-                내 스마트폰 카메라 & 녹화기 연결
+                내 스마트폰 실시간 카메라 연결
               </h3>
               <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                와이파이에 연결된 <strong>스마트폰 기본 카메라 앱</strong>으로 아래 QR 코드를 비추면 즉시 스마트폰 송출 및 녹화 모드로 연결됩니다.
+                와이파이에 연결된 <strong>스마트폰 기본 카메라 앱</strong>으로 아래 QR 코드를 비추면 즉시 스마트폰 고화질 송출 모드로 연결됩니다.
               </p>
             </div>
 

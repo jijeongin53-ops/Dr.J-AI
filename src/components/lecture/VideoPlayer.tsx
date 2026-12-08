@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { MemberRole } from '@/types';
-import { hasRequiredRole, getDrivePreviewUrl } from '@/lib/google/drive';
+import { hasRequiredRole, getDrivePreviewUrl, getDriveViewerUrl } from '@/lib/google/drive';
 import { GOOGLE_DRIVE_FOLDER_URL } from '@/lib/constants';
 import { Lock, Play, ExternalLink, Film, Radio, Video, FolderUp, Power, CircleDot } from 'lucide-react';
 import Link from 'next/link';
@@ -159,17 +159,6 @@ export function VideoPlayer({
               type="button"
               onClick={() => {
                 setPlayerMode('live');
-                setStartRecordSignal((prev) => prev + 1);
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 transition shadow-sm"
-            >
-              <CircleDot className="w-3.5 h-3.5" />
-              <span>방송 녹화</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPlayerMode('live');
                 setEndBroadcastSignal((prev) => prev + 1);
               }}
               className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 transition shadow-md"
@@ -281,13 +270,24 @@ export function VideoPlayer({
           </div>
 
           {/* 플레이어 하단 컨트롤 바 */}
-          <div className="px-4 py-3 bg-white border-t border-gray-200 flex items-center justify-between text-xs text-gray-500">
+          <div className="px-4 py-3 bg-white border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="text-gray-700 font-medium">
-                실시간 고화질 다시보기 스트리밍 지원 (구글 드라이브 & 유튜브 라이브 연동)
+                Full HD(1080p) 고화질 스트리밍 지원 · 흐릴 경우 플레이어 우측 하단 ⚙ 설정에서 1080p를 선택하세요
               </span>
             </div>
+            {targetId && (
+              <a
+                href={getDriveViewerUrl(targetId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-carrot hover:underline font-bold shrink-0"
+              >
+                <span>원본 고화질 새창 열기</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
           </div>
         </>
       )}

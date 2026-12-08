@@ -72,10 +72,10 @@ export function getDrivePreviewUrl(fileIdOrUrl?: string): string {
   if (!fileIdOrUrl) return '';
   const ytId = extractYouTubeId(fileIdOrUrl);
   if (ytId) {
-    return `https://www.youtube.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1`;
+    return `https://www.youtube.com/embed/${ytId}?rel=0&modestbranding=1&playsinline=1&vq=hd1080&hd=1`;
   }
   const fileId = extractDriveFileId(fileIdOrUrl);
-  return `https://drive.google.com/file/d/${fileId}/preview`;
+  return `https://drive.google.com/file/d/${fileId}/preview?vq=hd1080&hd=1`;
 }
 
 /**
