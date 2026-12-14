@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Lecture, MemberUser } from '@/types';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, isAdminUser } from '@/lib/auth';
 import { initialLectures } from '@/lib/mockData';
 import { LectureCard } from '@/components/lecture/LectureCard';
 import { LectureUploader } from '@/components/admin/LectureUploader';
@@ -100,7 +100,7 @@ export default function LecturesPage() {
       </div>
 
       {/* 관리자(Admin)인 경우 강의 업로더 표시 */}
-      {currentUser?.role === 'admin' && (
+      {isAdminUser(currentUser) && (
         <LectureUploader
           onSuccess={(newLecture) => setLectures((prev) => [newLecture, ...prev])}
         />
@@ -137,6 +137,7 @@ export default function LecturesPage() {
               key={lecture.id}
               lecture={lecture}
               userRole={currentUser?.role}
+              isAdminOverride={isAdminUser(currentUser)}
               onUpdated={handleLectureUpdated}
               onDeleted={handleLectureDeleted}
             />

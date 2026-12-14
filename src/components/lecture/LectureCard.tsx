@@ -12,15 +12,16 @@ import { PlayCircle, Lock, FileText, Clock, Edit2, Trash2 } from 'lucide-react';
 interface LectureCardProps {
   lecture: Lecture;
   userRole?: MemberRole;
+  isAdminOverride?: boolean;
   onUpdated?: (updated: Lecture) => void;
   onDeleted?: (id: string) => void;
 }
 
-export function LectureCard({ lecture, userRole, onUpdated, onDeleted }: LectureCardProps) {
+export function LectureCard({ lecture, userRole, isAdminOverride, onUpdated, onDeleted }: LectureCardProps) {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const canView = hasRequiredRole(userRole, lecture.minViewRole);
-  const isAdmin = userRole === 'admin';
+  const isAdmin = Boolean(isAdminOverride || userRole === 'admin');
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.preventDefault();

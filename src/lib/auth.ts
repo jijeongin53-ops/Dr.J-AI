@@ -28,3 +28,13 @@ export function clearCurrentUser(): void {
   localStorage.removeItem(AUTH_STORAGE_KEY);
   window.dispatchEvent(new Event('authChange'));
 }
+
+// 관리자(모임장) 권한 여부 통합 판별 헬퍼
+export function isAdminUser(user: MemberUser | null | undefined): boolean {
+  if (!user) return false;
+  return (
+    user.role === 'admin' ||
+    user.name === '지정인' ||
+    Boolean(user.phoneNumber && user.phoneNumber.includes('82030046'))
+  );
+}

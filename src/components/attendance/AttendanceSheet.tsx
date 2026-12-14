@@ -1,8 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { MemberUser, AttendanceSession, AttendanceRecord } from '@/types';
+import { MemberUser, AttendanceSession, AttendanceRecord, Lecture } from '@/types';
 import { RoleBadge } from '../common/RoleBadge';
+import { LectureEditModal } from '../admin/LectureEditModal';
+import { initialLectures } from '@/lib/mockData';
+import { mergeLectures } from '@/lib/lecturesStorage';
 import {
   CalendarCheck2,
   Users,
@@ -24,6 +27,7 @@ import {
   Sparkles,
   ArrowLeft,
   UserCheck,
+  Edit2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { GOOGLE_SHEET_URL } from '@/lib/constants';
@@ -97,6 +101,41 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
   const [selectedAdminLectureId, setSelectedAdminLectureId] = useState<string | null>(null);
   const [lectureRosterFilter, setLectureRosterFilter] = useState<'present' | 'entered' | 'all'>('present');
   const [pushPreset, setPushPreset] = useState<PushComposerPreset | null>(null);
+  const [editingLecture, setEditingLecture] = useState<Lecture | null>(null);
+  const [allLectures, setAllLectures] = useState<Lecture[]>([]);
+
+  useEffect(() => {
+    fetch('/api/lectures', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.lectures && Array.isArray(d.lectures)) {
+          setAllLectures(mergeLectures(d.lectures));
+        }
+      })
+      .catch(() => {
+        setAllLectures(mergeLectures(initialLectures));
+      });
+  }, []);
+
+  const openEditLectureModal = async (lectureId: string) => {
+    let found = allLectures.find((l) => l.id === lectureId);
+    if (!found) {
+      try {
+        const res = await fetch('/api/lectures', { cache: 'no-store' });
+        const data = await res.json();
+        if (data?.lectures && Array.isArray(data.lectures)) {
+          const merged = mergeLectures(data.lectures);
+          setAllLectures(merged);
+          found = merged.find((l) => l.id === lectureId);
+        }
+      } catch (_) {}
+    }
+    if (found) {
+      setEditingLecture(found);
+    } else {
+      alert('해당 강의 정보를 불러오지 못했습니다.');
+    }
+  };
 
   const triggerPushPreset = (preset: Omit<PushComposerPreset, 'nonce'>) => {
     setPushPreset({ ...preset, nonce: Date.now() });
@@ -579,14 +618,24 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                   </p>
                 </div>
 
-                <Link
-                  href={`/lectures/${selectedRoom.lectureId}`}
-                  className="px-4 py-2 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 self-start sm:self-center shrink-0 transition shadow-sm"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>해당 강의실 열기</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditLectureModal(selectedRoom.lectureId)}
+                    className="px-3.5 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                  >
+                    <Edit2 className="w-3.5 h-3.5 text-carrot" />
+                    <span>강의실 수정</span>
+                  </button>
+                  <Link
+                    href={`/lectures/${selectedRoom.lectureId}`}
+                    className="px-4 py-2 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>해당 강의실 열기</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
 
               {/* 다른 강의로 빠르게 전환하는 알약 탭 */}
@@ -940,6 +989,18 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
                           title="이 강의실 초대 푸시 보내기"
                         >
                           초대 푸시
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditLectureModal(room.lectureId);
+                          }}
+                          className="py-2.5 px-2.5 rounded-xl border border-gray-200 hover:bg-blue-50 hover:border-carrot/40 text-gray-600 hover:text-carrot text-xs font-semibold transition shrink-0 flex items-center gap-1"
+                          title="강의실 정보/영상/자료 수정"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>수정</span>
                         </button>
                         <Link
                           href={`/lectures/${room.lectureId}`}
@@ -1338,6 +1399,19 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
             </div>
           </div>
         </div>
+      )}
+      {/* 강의실 수정 모달 */}
+      {editingLecture && (
+        <LectureEditModal
+          lecture={editingLecture}
+          isOpen={!!editingLecture}
+          onClose={() => setEditingLecture(null)}
+          onSuccess={(updated) => {
+            setAllLectures((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+            setEditingLecture(null);
+            fetchAttendance();
+          }}
+        />
       )}
     </div>
   );

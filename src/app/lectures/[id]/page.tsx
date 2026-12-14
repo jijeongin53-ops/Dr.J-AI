@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Lecture, MemberUser, Comment } from '@/types';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, isAdminUser } from '@/lib/auth';
 import { initialLectures, initialComments } from '@/lib/mockData';
 import { VideoPlayer } from '@/components/lecture/VideoPlayer';
 import { MaterialList } from '@/components/lecture/MaterialList';
@@ -176,7 +176,7 @@ export default function LectureDetailPage() {
           <span>강의 및 자료실 전체 목록</span>
         </Link>
 
-        {currentUser?.role === 'admin' && (
+        {isAdminUser(currentUser) && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsEditOpen(true)}

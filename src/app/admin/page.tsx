@@ -14,6 +14,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { initialUsers, initialLectures } from '@/lib/mockData';
 import { MemberManager } from '@/components/admin/MemberManager';
 import { LectureUploader } from '@/components/admin/LectureUploader';
+import { LectureCard } from '@/components/lecture/LectureCard';
 import { AttendanceSheet } from '@/components/attendance/AttendanceSheet';
 import { LoginStatusManager } from '@/components/admin/LoginStatusManager';
 import { GoogleSheetConnector } from '@/components/admin/GoogleSheetConnector';
@@ -42,6 +43,8 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   ExternalLink,
+  Search,
+  BookOpen,
 } from 'lucide-react';
 import { GOOGLE_SHEET_URL } from '@/lib/constants';
 
@@ -73,6 +76,7 @@ export default function AdminPage() {
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<AdminViewMode>('overview');
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const [lectureSearch, setLectureSearch] = useState('');
 
   const loadAllDashboardData = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshingAll(true);
@@ -623,13 +627,67 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* [사이드바 도구 1]: 강의 업로드 컴포넌트 */}
+        {/* [사이드바 도구 1]: 강의 업로드 및 기존 강의실 수정·삭제 관리 */}
         {activeView === 'uploader' && (
           <div className="space-y-6 animate-fadeIn">
             <LectureUploader
               defaultOpen={true}
               onSuccess={(newLec) => setLectures((prev) => [newLec, ...prev])}
             />
+
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+                <div>
+                  <h3 className="text-base font-bold text-gray-950 flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-carrot" />
+                    <span>등록된 강의실 수정 · 삭제 관리 ({lectures.length}개)</span>
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-1">
+                    각 강의 카드 우측 상단의 수정(연필) 또는 삭제(휴지통) 아이콘을 눌러 강의 내용, 영상, 자료, 정원을 바로 변경할 수 있습니다.
+                  </p>
+                </div>
+
+                <div className="relative min-w-[220px]">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={lectureSearch}
+                    onChange={(e) => setLectureSearch(e.target.value)}
+                    placeholder="강의명 또는 카테고리 검색..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-carrot"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {lectures
+                  .filter((lec) => {
+                    const q = lectureSearch.toLowerCase().trim();
+                    if (!q) return true;
+                    return (
+                      lec.title.toLowerCase().includes(q) ||
+                      lec.category.toLowerCase().includes(q) ||
+                      lec.description.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((lecture) => (
+                    <LectureCard
+                      key={lecture.id}
+                      lecture={lecture}
+                      userRole={currentUser?.role}
+                      isAdminOverride={isAuthorized}
+                      onUpdated={(updated) =>
+                        setLectures((prev) =>
+                          prev.map((l) => (l.id === updated.id ? updated : l))
+                        )
+                      }
+                      onDeleted={(id) =>
+                        setLectures((prev) => prev.filter((l) => l.id !== id))
+                      }
+                    />
+                  ))}
+              </div>
+            </div>
           </div>
         )}
 
