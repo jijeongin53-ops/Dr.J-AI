@@ -180,15 +180,15 @@ export default function LectureDetailPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsEditOpen(true)}
-              className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition"
+              className="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-carrot text-xs font-bold rounded-xl flex items-center gap-1.5 transition shadow-sm"
             >
-              <Edit2 className="w-3.5 h-3.5 text-carrot" />
+              <Edit2 className="w-3.5 h-3.5" />
               <span>강의 수정</span>
             </button>
             <button
               onClick={handleDelete}
               disabled={deleting}
-              className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition disabled:opacity-50"
+              className="px-3.5 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 text-xs font-bold rounded-xl flex items-center gap-1.5 transition shadow-sm disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{deleting ? '삭제 중...' : '강의 삭제'}</span>

@@ -9,7 +9,12 @@ export function getCurrentUser(): MemberUser | null {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as MemberUser;
+    const parsed = JSON.parse(raw) as MemberUser;
+    if (isAdminUser(parsed) && parsed.role !== 'admin') {
+      parsed.role = 'admin';
+      parsed.status = 'approved';
+    }
+    return parsed;
   } catch (e) {
     return null;
   }
@@ -18,7 +23,10 @@ export function getCurrentUser(): MemberUser | null {
 // 클라이언트에서 유저 로그인 세션 저장
 export function setCurrentUser(user: MemberUser): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+  const normalized = isAdminUser(user)
+    ? { ...user, role: 'admin' as const, status: 'approved' as const }
+    : user;
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
   window.dispatchEvent(new Event('authChange'));
 }
 
