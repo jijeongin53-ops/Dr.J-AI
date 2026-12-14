@@ -325,7 +325,7 @@ function doPost(e) {
       if (foundRowIdx !== -1) {
         var prevText = String(logSheet.getRange(foundRowIdx, 3).getValue() || "").trim();
         if (prevText && prevText !== "-") {
-          logSheet.getRange(foundRowIdx, 3).setValue(prevText + " \n" + entryText);
+          logSheet.getRange(foundRowIdx, 3).setValue(prevText + " \\n" + entryText);
         } else {
           logSheet.getRange(foundRowIdx, 3).setValue(entryText);
         }
@@ -359,7 +359,7 @@ function doPost(e) {
       if (foundRowIdx !== -1) {
         var prevText = String(logSheet.getRange(foundRowIdx, 4).getValue() || "").trim();
         if (prevText && prevText !== "-") {
-          logSheet.getRange(foundRowIdx, 4).setValue(prevText + " \n" + downloadText);
+          logSheet.getRange(foundRowIdx, 4).setValue(prevText + " \\n" + downloadText);
         } else {
           logSheet.getRange(foundRowIdx, 4).setValue(downloadText);
         }
@@ -599,7 +599,7 @@ function doPost(e) {
               if (data.previousFileId && existingVideo.indexOf(String(data.previousFileId).trim()) !== -1) {
                 existingVideo = existingVideo.replace(String(data.previousFileId).trim(), "").trim();
               }
-              var updatedVideo = existingVideo ? (fileId + "\n" + existingVideo) : fileId;
+              var updatedVideo = existingVideo ? (fileId + "\\n" + existingVideo) : fileId;
               lecSheet.getRange(r + 1, 6).setValue(updatedVideo);
               break;
             }
