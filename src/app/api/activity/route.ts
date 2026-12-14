@@ -3,6 +3,7 @@ import {
   recordUserLogin,
   recordLectureRoomEntry,
   recordMaterialDownload,
+  recordVideoWatch,
   getLoginLogs,
   getSheetMonitoringBundle,
 } from '@/lib/google/sheets';
@@ -22,11 +23,14 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { action, userName, lectureTitle, materialName } = body as {
-      action: 'login' | 'room_entry' | 'download';
+    const { action, userName, lectureId, lectureTitle, materialName, duration, watchMode } = body as {
+      action: 'login' | 'room_entry' | 'download' | 'video_watch';
       userName: string;
+      lectureId?: string;
       lectureTitle?: string;
       materialName?: string;
+      duration?: string;
+      watchMode?: string;
     };
 
     if (!userName || !userName.trim()) {
@@ -48,6 +52,17 @@ export async function POST(request: Request) {
     if (action === 'download') {
       await recordMaterialDownload(cleanName, materialName || '강의 자료');
       return NextResponse.json({ success: true, message: `${cleanName} 회원 자료 다운로드 현황이 기록되었습니다.` });
+    }
+
+    if (action === 'video_watch') {
+      await recordVideoWatch({
+        userName: cleanName,
+        lectureId: lectureId || 'default',
+        lectureTitle: lectureTitle || '강의 영상',
+        duration,
+        watchMode,
+      });
+      return NextResponse.json({ success: true, message: `${cleanName} 회원 영상 시청(전체 시간 포함)이 기록되었습니다.` });
     }
 
     return NextResponse.json({ error: '유효하지 않은 활동 액션입니다.' }, { status: 400 });

@@ -51,6 +51,16 @@ interface LoginStatusManagerProps {
     timestamp: string;
     detail: string;
   }>;
+  videoWatchEvents?: Array<{
+    id: string;
+    lectureId: string;
+    lectureTitle: string;
+    userName: string;
+    durationMinutes: number;
+    durationText: string;
+    watchMode: string;
+    timestamp: string;
+  }>;
   onLogsChange?: (logs: MemberLoginLog[]) => void;
   onBundleChange?: (bundle: Partial<SheetMonitoringBundle>) => void;
 }
@@ -75,6 +85,7 @@ export function LoginStatusManager({
   comments = [],
   questions = [],
   attendanceEvents = [],
+  videoWatchEvents = [],
   onLogsChange,
   onBundleChange,
 }: LoginStatusManagerProps = {}) {
@@ -83,6 +94,7 @@ export function LoginStatusManager({
   const [localComments, setLocalComments] = useState<Comment[]>(comments);
   const [localQuestions, setLocalQuestions] = useState<DrJQuestion[]>(questions);
   const [localAttEvents, setLocalAttEvents] = useState(attendanceEvents);
+  const [localWatchEvents, setLocalWatchEvents] = useState(videoWatchEvents);
 
   const [loading, setLoading] = useState(!initialLogs || initialLogs.length === 0);
   const [searchTerm, setSearchTerm] = useState('');
@@ -113,6 +125,10 @@ export function LoginStatusManager({
     if (attendanceEvents.length > 0) setLocalAttEvents(attendanceEvents);
   }, [attendanceEvents]);
 
+  useEffect(() => {
+    if (videoWatchEvents.length > 0) setLocalWatchEvents(videoWatchEvents);
+  }, [videoWatchEvents]);
+
   const fetchLogs = async () => {
     setLoading(true);
     try {
@@ -127,6 +143,7 @@ export function LoginStatusManager({
         if (data.comments) setLocalComments(data.comments);
         if (data.questions) setLocalQuestions(data.questions);
         if (data.attendanceEvents) setLocalAttEvents(data.attendanceEvents);
+        if (data.videoWatchEvents) setLocalWatchEvents(data.videoWatchEvents);
         onBundleChange?.(data);
       }
     } catch (_) {
@@ -150,8 +167,9 @@ export function LoginStatusManager({
       comments: localComments,
       questions: localQuestions,
       attendanceEvents: localAttEvents,
+      videoWatchEvents: localWatchEvents,
     });
-  }, [users, lectures, rooms, logs, localReviews, localComments, localQuestions, localAttEvents]);
+  }, [users, lectures, rooms, logs, localReviews, localComments, localQuestions, localAttEvents, localWatchEvents]);
 
   // 항목별 카운트 집계
   const filterCounts = useMemo(() => {
@@ -246,6 +264,13 @@ export function LoginStatusManager({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-bold whitespace-nowrap">
             <Video className="w-3 h-3" />
             강의실 입장
+          </span>
+        );
+      case 'video_watch':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 text-[11px] font-bold whitespace-nowrap">
+            <Video className="w-3 h-3 text-cyan-600" />
+            영상 시청(전체)
           </span>
         );
       case 'attendance':

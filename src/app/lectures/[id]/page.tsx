@@ -213,6 +213,7 @@ export default function LectureDetailPage() {
         <VideoPlayer
           lectureId={lecture.id}
           title={lecture.title}
+          duration={lecture.duration}
           driveFileId={lecture.driveFileId}
           videoUrl={lecture.videoUrl}
           videoUrls={lecture.videoUrls}

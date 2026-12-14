@@ -439,7 +439,8 @@ export async function saveRecordToSheetStore(
     | '__LECTURE_DELETE__'
     | '__ROOM_EVENT__'
     | '__ATTENDANCE_EVENT__'
-    | '__PUSH_EVENT__',
+    | '__PUSH_EVENT__'
+    | '__VIDEO_WATCH__',
   subKey: string,
   userName: string,
   payloadObj: any,
@@ -994,6 +995,71 @@ export async function addChat(chat: ChatMessage): Promise<ChatMessage> {
 // ==========================================
 
 let inMemoryLoginLogs: MemberLoginLog[] = [];
+const inMemoryVideoWatchEvents: Array<{
+  id: string;
+  lectureId: string;
+  lectureTitle: string;
+  userName: string;
+  durationMinutes: number;
+  durationText: string;
+  watchMode: string;
+  timestamp: string;
+}> = [];
+
+function parseLectureDurationToMinutes(duration?: string): number {
+  if (!duration) return 45;
+  let mins = 0;
+  const hourMatch = duration.match(/(\d+)\s*시간/);
+  const minMatch = duration.match(/(\d+)\s*분/);
+  if (hourMatch) mins += parseInt(hourMatch[1], 10) * 60;
+  if (minMatch) mins += parseInt(minMatch[1], 10);
+  if (mins === 0) {
+    const num = parseInt(duration.replace(/\D/g, ''), 10);
+    if (!isNaN(num) && num > 0) mins = num;
+  }
+  return mins > 0 ? mins : 45;
+}
+
+/**
+ * 강의 영상 보기 클릭 시 해당 강의의 전체 영상 시간을 학습 시수로 영구 기록
+ */
+export async function recordVideoWatch(params: {
+  userName: string;
+  lectureId: string;
+  lectureTitle: string;
+  duration?: string;
+  watchMode?: string;
+}): Promise<boolean> {
+  const cleanName = (params.userName || '').trim();
+  if (!cleanName) return false;
+
+  const nowStr = getKoreanNowString();
+  const durationMinutes = parseLectureDurationToMinutes(params.duration);
+  const durationText = (params.duration || `${durationMinutes}분`).trim();
+  const watchMode = params.watchMode || 'vod';
+  const eventObj = {
+    id: `vw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    lectureId: params.lectureId || 'default',
+    lectureTitle: (params.lectureTitle || '강의 영상').trim(),
+    userName: cleanName,
+    durationMinutes,
+    durationText,
+    watchMode,
+    timestamp: nowStr,
+  };
+
+  inMemoryVideoWatchEvents.unshift(eventObj);
+
+  await saveRecordToSheetStore(
+    '__VIDEO_WATCH__',
+    eventObj.lectureId,
+    cleanName,
+    eventObj,
+    `[${eventObj.lectureTitle}] 영상 보기 (${durationText})`
+  );
+
+  return true;
+}
 
 /**
  * 구글 시트 [회원 로그인 현황] 시트에 회원 로그인 기록 (시간 포함 자동 저장)
@@ -1258,6 +1324,16 @@ export async function getSheetMonitoringBundle() {
     timestamp: string;
     detail: string;
   }> = [];
+  const videoWatchEvents: Array<{
+    id: string;
+    lectureId: string;
+    lectureTitle: string;
+    userName: string;
+    durationMinutes: number;
+    durationText: string;
+    watchMode: string;
+    timestamp: string;
+  }> = [...inMemoryVideoWatchEvents];
 
   try {
     const gvizUrl = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(
@@ -1308,6 +1384,23 @@ export async function getSheetMonitoringBundle() {
                 });
               }
             } catch (_) {}
+          } else if (emailOrTag === '__VIDEO_WATCH__') {
+            try {
+              const payload = JSON.parse(titleOrJson);
+              const evId = payload?.id || `vw_${idx + 1}`;
+              if (!videoWatchEvents.some((v) => v.id === evId)) {
+                videoWatchEvents.push({
+                  id: evId,
+                  lectureId: payload?.lectureId || phoneOrKey,
+                  lectureTitle: payload?.lectureTitle || '강의 영상',
+                  userName: payload?.userName || userName,
+                  durationMinutes: Number(payload?.durationMinutes) || 45,
+                  durationText: payload?.durationText || '45분',
+                  watchMode: payload?.watchMode || 'vod',
+                  timestamp: payload?.timestamp || createdAt,
+                });
+              }
+            } catch (_) {}
           }
         });
       }
@@ -1321,6 +1414,7 @@ export async function getSheetMonitoringBundle() {
     questions,
     chats: chats.filter((c) => !c.id.startsWith('chat-1')),
     attendanceEvents,
+    videoWatchEvents,
     syncedAt: getKoreanNowString(),
   };
 }

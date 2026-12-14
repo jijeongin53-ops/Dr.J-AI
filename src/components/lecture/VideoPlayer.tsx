@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MemberRole } from '@/types';
 import { hasRequiredRole, getDrivePreviewUrl, getDriveViewerUrl } from '@/lib/google/drive';
 import { GOOGLE_DRIVE_FOLDER_URL } from '@/lib/constants';
@@ -11,6 +11,7 @@ import { LiveStreamStudio } from './LiveStreamStudio';
 interface VideoPlayerProps {
   lectureId?: string;
   title: string;
+  duration?: string;
   driveFileId?: string;
   videoUrl?: string;
   videoUrls?: string[];
@@ -23,6 +24,7 @@ interface VideoPlayerProps {
 export function VideoPlayer({
   lectureId = 'default',
   title,
+  duration,
   driveFileId,
   videoUrl,
   videoUrls,
@@ -39,6 +41,28 @@ export function VideoPlayer({
   const [preferLocalReplay, setPreferLocalReplay] = useState<boolean>(false);
   const [startRecordSignal, setStartRecordSignal] = useState<number>(0);
   const [endBroadcastSignal, setEndBroadcastSignal] = useState<number>(0);
+  const watchTrackedRef = useRef<Record<string, boolean>>({});
+
+  // 영상 보기 클릭 시 해당 강의의 전체 영상 시간을 학습 시수로 자동 기록
+  const trackVideoWatch = (watchMode: 'vod' | 'live' | 'external') => {
+    if (!userName || !lectureId) return;
+    const key = `${lectureId}_${watchMode}`;
+    if (watchTrackedRef.current[key]) return;
+    watchTrackedRef.current[key] = true;
+
+    fetch('/api/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'video_watch',
+        userName,
+        lectureId,
+        lectureTitle: title,
+        duration: duration || '45분',
+        watchMode,
+      }),
+    }).catch(() => {});
+  };
 
   const isAdmin = userRole === 'admin' || userName === '지정인' || qrAdminBypass;
   const canView = hasRequiredRole(userRole, minViewRole) || qrAdminBypass;
@@ -128,7 +152,10 @@ export function VideoPlayer({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setPlayerMode('vod')}
+            onClick={() => {
+              setPlayerMode('vod');
+              trackVideoWatch('vod');
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
               playerMode === 'vod'
                 ? 'bg-carrot text-white shadow-sm'
@@ -140,7 +167,10 @@ export function VideoPlayer({
           </button>
           <button
             type="button"
-            onClick={() => setPlayerMode('live')}
+            onClick={() => {
+              setPlayerMode('live');
+              trackVideoWatch('live');
+            }}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
               playerMode === 'live'
                 ? 'bg-red-600 text-white shadow-sm'
@@ -282,6 +312,7 @@ export function VideoPlayer({
                 href={getDriveViewerUrl(targetId)}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackVideoWatch('external')}
                 className="inline-flex items-center gap-1 text-carrot hover:underline font-bold shrink-0"
               >
                 <span>원본 고화질 새창 열기</span>

@@ -173,6 +173,16 @@ export interface SheetMonitoringBundle {
     timestamp: string;
     detail: string;
   }>;
+  videoWatchEvents?: Array<{
+    id: string;
+    lectureId: string;
+    lectureTitle: string;
+    userName: string;
+    durationMinutes: number;
+    durationText: string;
+    watchMode: string;
+    timestamp: string;
+  }>;
   syncedAt: string;
 }
 

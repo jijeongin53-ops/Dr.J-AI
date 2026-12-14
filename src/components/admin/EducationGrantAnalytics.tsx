@@ -44,6 +44,7 @@ export interface SubdividedActivityRecord {
   eventType:
     | 'login'
     | 'room_entry'
+    | 'video_watch'
     | 'attendance'
     | 'download'
     | 'review'
@@ -72,6 +73,16 @@ interface EducationGrantAnalyticsProps {
     userName: string;
     timestamp: string;
     detail: string;
+  }>;
+  videoWatchEvents?: Array<{
+    id: string;
+    lectureId: string;
+    lectureTitle: string;
+    userName: string;
+    durationMinutes: number;
+    durationText: string;
+    watchMode: string;
+    timestamp: string;
   }>;
   syncedAt?: string;
 }
@@ -163,6 +174,7 @@ export function buildSubdividedRecords({
   comments,
   questions,
   attendanceEvents,
+  videoWatchEvents = [],
 }: Omit<EducationGrantAnalyticsProps, 'chats' | 'syncedAt'>): SubdividedActivityRecord[] {
   const userMap = new Map<string, MemberUser>();
   users.forEach((u) => {
@@ -373,6 +385,30 @@ export function buildSubdividedRecords({
     });
   });
 
+  // 6. 강의 영상 시청 클릭 (__VIDEO_WATCH__: 전체 영상 시간 무조건 포함)
+  videoWatchEvents.forEach((vw) => {
+    const meta = resolveMemberMeta(vw.userName);
+    const lecMeta = findLectureMeta(vw.lectureId || vw.lectureTitle);
+    const modeLabel =
+      vw.watchMode === 'live'
+        ? '실시간 영상 보기'
+        : vw.watchMode === 'external'
+        ? '원본 고화질 보기'
+        : '녹화 영상 보기';
+    records.push({
+      id: `ev_vw_${vw.id}`,
+      timestamp: vw.timestamp,
+      userName: vw.userName,
+      ...meta,
+      eventType: 'video_watch',
+      eventLabel: '영상 시청(전체시간)',
+      targetTitle: lecMeta.title !== '-' ? lecMeta.title : vw.lectureTitle,
+      lectureCategory: lecMeta.category,
+      detailText: `${modeLabel} 클릭 · 전체 영상 ${vw.durationText} (${vw.durationMinutes}분) 반영`,
+      sourceSheet: 'DrJ_질문함 (영상시청)',
+    });
+  });
+
   // 최신 일시 순 정렬
   return records.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
 }
@@ -405,6 +441,7 @@ export function EducationGrantAnalytics({
   questions,
   chats,
   attendanceEvents,
+  videoWatchEvents = [],
   syncedAt,
 }: EducationGrantAnalyticsProps) {
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -423,6 +460,7 @@ export function EducationGrantAnalytics({
       comments,
       questions,
       attendanceEvents,
+      videoWatchEvents,
     });
 
     const totalMembers = users.length;
@@ -441,6 +479,7 @@ export function EducationGrantAnalytics({
     // 유형별 이벤트 카운트
     const loginEvents = records.filter((r) => r.eventType === 'login');
     const roomEvents = records.filter((r) => r.eventType === 'room_entry');
+    const watchEvents = records.filter((r) => r.eventType === 'video_watch');
     const attEvents = records.filter((r) => r.eventType === 'attendance');
     const dlEvents = records.filter((r) => r.eventType === 'download');
     const revEvents = records.filter((r) => r.eventType === 'review');
@@ -449,14 +488,18 @@ export function EducationGrantAnalytics({
 
     // 순 활동 학습자(UV) 및 재방문(2회 이상 활동) 학습자(Retention)
     const userEventCounter: Record<string, number> = {};
-    const learningUsers = new Set<string>(); // 실제 강의 입장 또는 출석한 학습자
+    const learningUsers = new Set<string>(); // 실제 강의 입장, 영상 시청 또는 출석한 학습자
     const practiceUsers = new Set<string>(); // 자료 다운로드 또는 질문/후기 남긴 심화 학습자
 
     records.forEach((r) => {
       const name = r.userName.trim();
       if (!name) return;
       userEventCounter[name] = (userEventCounter[name] || 0) + 1;
-      if (r.eventType === 'room_entry' || r.eventType === 'attendance') {
+      if (
+        r.eventType === 'room_entry' ||
+        r.eventType === 'attendance' ||
+        r.eventType === 'video_watch'
+      ) {
         learningUsers.add(name);
       }
       if (
@@ -474,15 +517,32 @@ export function EducationGrantAnalytics({
     const retentionRate =
       activeUniqueUsers > 0 ? Math.round((returningUsers / activeUniqueUsers) * 100) : 0;
 
-    // 추정 누적 학습 창출 시수 (Man-Hours): (강의 입장 + 실시간 출석 + 현재 강의실 입장 인원) × 평균 강의 시간(45분 기준)
+    // 추정 누적 학습 창출 시수 (Man-Hours):
+    // 1) 강의실 입장 후 '영상 보기' 클릭 시 해당 강의의 전체 영상 시간(분)을 무조건 포함
+    // 2) 영상 보기 로그가 없는 기존 입장/출석 연인원은 평균 강의 시간으로 계산하여 합산
+    const videoWatchMinutes = videoWatchEvents.reduce((sum, vw) => {
+      const matchedLec = lectures.find((l) => l.id === vw.lectureId || l.title === vw.lectureTitle);
+      const fullMins = matchedLec
+        ? parseDurationMinutes(matchedLec.duration)
+        : Number(vw.durationMinutes) || 45;
+      return sum + fullMins;
+    }, 0);
+
     const liveEnteredTotal = rooms.reduce((s, r) => s + (r.activeCount || 0), 0);
     const effectiveLearningParticipations = Math.max(
       roomEvents.length + attEvents.length,
-      liveEnteredTotal + attEvents.length
+      liveEnteredTotal + attEvents.length,
+      watchEvents.length
     );
     const avgLectureMins =
       totalLectures > 0 ? totalCurriculumMinutes / totalLectures : 45;
-    const estimatedManHours = ((effectiveLearningParticipations * avgLectureMins) / 60).toFixed(1);
+    const unloggedParticipations = Math.max(
+      0,
+      effectiveLearningParticipations - videoWatchEvents.length
+    );
+    const totalLearnedMinutes =
+      videoWatchMinutes + unloggedParticipations * avgLectureMins;
+    const estimatedManHours = (totalLearnedMinutes / 60).toFixed(1);
 
     // 교육 만족도 (5점 만점 & 100점 환산)
     const avgRating =

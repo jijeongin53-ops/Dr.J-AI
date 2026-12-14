@@ -69,6 +69,18 @@ export default function AdminPage() {
   const [attendanceEvents, setAttendanceEvents] = useState<
     Array<{ id: string; lectureId?: string; userName: string; timestamp: string; detail: string }>
   >([]);
+  const [videoWatchEvents, setVideoWatchEvents] = useState<
+    Array<{
+      id: string;
+      lectureId: string;
+      lectureTitle: string;
+      userName: string;
+      durationMinutes: number;
+      durationText: string;
+      watchMode: string;
+      timestamp: string;
+    }>
+  >([]);
   const [syncedAt, setSyncedAt] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshingAll, setRefreshingAll] = useState(false);
@@ -112,6 +124,9 @@ export default function AdminPage() {
       if (activityData?.chats && Array.isArray(activityData.chats)) setChats(activityData.chats);
       if (activityData?.attendanceEvents && Array.isArray(activityData.attendanceEvents)) {
         setAttendanceEvents(activityData.attendanceEvents);
+      }
+      if (activityData?.videoWatchEvents && Array.isArray(activityData.videoWatchEvents)) {
+        setVideoWatchEvents(activityData.videoWatchEvents);
       }
       if (activityData?.syncedAt) setSyncedAt(activityData.syncedAt);
     } catch (_) {
@@ -607,6 +622,7 @@ export default function AdminPage() {
               questions={questions}
               chats={chats}
               attendanceEvents={attendanceEvents}
+              videoWatchEvents={videoWatchEvents}
               syncedAt={syncedAt}
             />
             <LoginStatusManager
@@ -618,6 +634,7 @@ export default function AdminPage() {
               comments={comments}
               questions={questions}
               attendanceEvents={attendanceEvents}
+              videoWatchEvents={videoWatchEvents}
               onLogsChange={setLoginLogs}
               onBundleChange={(b) => {
                 if (b.reviews) setReviews(b.reviews);
@@ -625,6 +642,7 @@ export default function AdminPage() {
                 if (b.questions) setQuestions(b.questions);
                 if (b.chats) setChats(b.chats);
                 if (b.attendanceEvents) setAttendanceEvents(b.attendanceEvents);
+                if (b.videoWatchEvents) setVideoWatchEvents(b.videoWatchEvents);
                 if (b.syncedAt) setSyncedAt(b.syncedAt);
               }}
             />
