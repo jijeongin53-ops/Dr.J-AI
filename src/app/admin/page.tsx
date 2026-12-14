@@ -134,25 +134,29 @@ export default function AdminPage() {
     }
   };
 
-  // 구글 스프레드시트에 '동영상 업로드 현황' 시트 생성 및 동기화 요청
-  const handleSyncVideoSheet = async () => {
+  // 구글 스프레드시트 전체 탭(출석·회원·모니터링·강의) 자동 생성 및 일괄 동기화
+  const handleSyncAllAdminSheets = async () => {
     setSyncingVideo(true);
     setSyncResult(null);
     try {
-      const res = await fetch('/api/admin/sync-lectures', {
+      const res = await fetch('/api/admin/sync-all-sheets', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'all' }),
       });
       const data = await res.json();
-      if (res.ok) {
-        setSyncResult('동영상 업로드 현황 시트 동기화 완료! 구글 시트에서 탭을 확인하세요.');
+      if (res.ok && data.success) {
+        setSyncResult(
+          `전체 시트 탭 동기화 완료! (출석그리드 ${data.counts?.attendanceGrid || 0}강 · 출석상세 ${data.counts?.attendanceDetails || 0}건 · 모니터링원장 ${data.counts?.monitoringLedger || 0}건)`
+        );
       } else {
-        setSyncResult(data.error || '동기화 처리에 실패했습니다.');
+        setSyncResult(data.error || 'Apps Script 최신 코드를 구글 시트에 새 배포 후 다시 시도해 주세요.');
       }
-    } catch (e: any) {
+    } catch (_) {
       setSyncResult('네트워크 오류가 발생했습니다.');
     } finally {
       setSyncingVideo(false);
-      setTimeout(() => setSyncResult(null), 5000);
+      setTimeout(() => setSyncResult(null), 7000);
     }
   };
 
@@ -381,13 +385,13 @@ export default function AdminPage() {
               );
             })}
 
-            {/* 구글 시트 동영상 업로드 현황 탭 생성 & 동기화 버튼 */}
+            {/* 구글 시트 전체 탭 자동 생성 & 동기화 버튼 */}
             <div className="relative group">
               <button
                 type="button"
-                onClick={handleSyncVideoSheet}
+                onClick={handleSyncAllAdminSheets}
                 disabled={syncingVideo}
-                title="동영상 현황 시트 동기화 (구글 시트에 최신 강의 목록 자동 기록)"
+                title="전체 시트 동기화 (출석·회원·모니터링·강의 모든 탭 자동 생성 및 저장)"
                 className={`w-full flex ${
                   sidebarExpanded
                     ? 'flex-row items-center justify-start gap-3 px-3 py-2.5'
@@ -400,17 +404,17 @@ export default function AdminPage() {
                   <UploadCloud className="w-5 h-5 shrink-0" />
                 )}
                 {sidebarExpanded ? (
-                  <span className="text-xs font-bold truncate">동영상 현황 시트 동기화</span>
+                  <span className="text-xs font-bold truncate">전체 시트 탭 동기화</span>
                 ) : (
                   <span className="text-[10px] font-bold mt-1 leading-none whitespace-nowrap">
-                    영상동기화
+                    시트동기화
                   </span>
                 )}
               </button>
 
               {!sidebarExpanded && (
                 <div className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full top-1/2 -translate-y-1/2 ml-2.5 px-2.5 py-1.5 rounded-xl bg-gray-900 text-white text-[11px] font-bold whitespace-nowrap shadow-lg z-50">
-                  동영상 현황 시트 동기화
+                  전체 시트 탭 자동 생성 &amp; 동기화
                 </div>
               )}
             </div>

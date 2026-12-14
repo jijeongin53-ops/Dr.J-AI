@@ -915,4 +915,27 @@ export async function manualToggleRoomAttendance(
 
   applyRoomEventToState(room, event);
   await appendRoomEvent(event);
+
+  // 구글 시트 [출석부] 탭 실시간 자동 저장
+  const gasUrl = getRuntimeGasUrl();
+  if (gasUrl) {
+    fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'recordAttendance',
+        data: {
+          sessionId: lectureId,
+          lectureId,
+          lectureTitle: room.attendance?.title || lectureId,
+          userName: user.name,
+          phoneNumber: user.phoneNumber,
+          role: user.role,
+          status: isPresent ? '출석 완료' : '결석(미출석)',
+          checkedAt: isPresent ? timeString : '-',
+          checkType: '관리자 수동 조정',
+        },
+      }),
+    }).catch(() => {});
+  }
 }

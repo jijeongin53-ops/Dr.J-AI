@@ -27,9 +27,57 @@ export const GAS_SCRIPT_CODE = `// ==========================================
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('🥕 당근 모임 관리')
+    .addItem('📊 관리자센터 전체 탭 자동 생성 & 서식 초기화', 'setupAllAdminSheets')
     .addItem('✨ 중복 회원 정리 및 서식 일괄 정규화', 'deduplicateAndFormatSheet')
     .addItem('📋 [회원 로그인 현황] 시트 생성 및 확인', 'setupLoginStatusSheet')
     .addToUi();
+}
+
+// 공용 시트 탭 생성 및 헤더 서식 적용 헬퍼
+function ensureAdminSheet(ss, sheetName, headers, colWidths, headerBg) {
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+  var currentHeader = "";
+  if (sheet.getLastRow() > 0) {
+    currentHeader = String(sheet.getRange(1, 1).getValue() || "").trim();
+  }
+  if (currentHeader !== headers[0]) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.getRange(1, 1, 1, headers.length)
+      .setBackground(headerBg || "#EBF3FA")
+      .setFontColor("#1E3A8A")
+      .setFontWeight("bold")
+      .setHorizontalAlignment("center");
+    sheet.setFrozenRows(1);
+    if (colWidths) {
+      for (var c = 0; c < colWidths.length; c++) {
+        sheet.setColumnWidth(c + 1, colWidths[c]);
+      }
+    }
+  }
+  return sheet;
+}
+
+// 관리자센터 전체 7개 핵심 탭 일괄 생성
+function setupAllAdminSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureAdminSheet(ss, "Users", ["성명(아이디)", "연락처(비밀번호)", "생년월일", "직업", "이메일", "회원등급", "승인상태", "가입일시", "비고"], [110, 140, 110, 140, 200, 90, 90, 160, 180], "#F0FDF4");
+  ensureAdminSheet(ss, "동영상 업로드 현황", ["강의 번호", "강의 제목", "카테고리", "시청 가능 등급", "자료 다운로드 등급", "동영상 링크 (구글드라이브)", "재생시간", "등록일시", "강의 설명", "첨부자료 JSON", "입장 정원"], [150, 220, 150, 100, 110, 260, 90, 110, 240, 200, 90], "#EFF6FF");
+  ensureAdminSheet(ss, "강의별 출석현황", ["강의 ID", "강의명", "카테고리", "시작 시간", "출석 진행 상태", "출석 번호(4자리)", "출석 완료 인원", "현재 입장 인원", "대기 인원", "입장 정원", "출석률", "출석 완료 명단", "최근 업데이트"], [150, 220, 140, 110, 110, 100, 100, 100, 90, 90, 80, 260, 160], "#EEF2FF");
+  ensureAdminSheet(ss, "출석부", ["기록 일시", "세션/강의 ID", "강의명", "회원명", "연락처", "회원등급", "출석 상태", "체크 방식"], [160, 150, 220, 110, 140, 90, 100, 130], "#ECFDF5");
+  setupLoginStatusSheet();
+  ensureAdminSheet(ss, "모니터링 세분화 원장", ["발생 일시", "학습자명", "회원등급", "연령대", "직군분류", "활동유형", "교육 트랙", "대상 강의/자료명", "세부 내역", "만족도 평점", "원본 시트 탭"], [160, 110, 90, 90, 140, 120, 140, 220, 260, 90, 140], "#F5F3FF");
+  ensureAdminSheet(ss, "교육지원사업 성과요약", ["핵심 성과 지표(KPI)", "수치", "단위", "산출 근거 및 비고", "집계 일시"], [220, 110, 110, 300, 160], "#FFFBEB");
+  ensureAdminSheet(ss, "DrJ_질문함", ["접수일시", "성명", "연락처", "답변이메일", "질문제목", "질문내용"], [160, 110, 140, 180, 220, 320], "#F8FAFC");
+  return { result: "success", message: "관리자센터 전체 8개 시트 탭 생성 및 서식 적용 완료" };
+}
+
+function appendMonitoringLedgerRow(rowValues) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ledger = ensureAdminSheet(ss, "모니터링 세분화 원장", ["발생 일시", "학습자명", "회원등급", "연령대", "직군분류", "활동유형", "교육 트랙", "대상 강의/자료명", "세부 내역", "만족도 평점", "원본 시트 탭"], [160, 110, 90, 90, 140, 120, 140, 220, 260, 90, 140], "#F5F3FF");
+  ledger.appendRow(rowValues);
 }
 
 // [회원 로그인 현황] 시트 생성 및 헤더 서식 설정 함수
@@ -184,7 +232,7 @@ function doPost(e) {
 
     // [ACTION 1]: 회원 권한 및 승인 상태 업데이트
     if (action === "updateUserRole" || action === "updateUser") {
-      var sheet = ss.getActiveSheet();
+      var sheet = ss.getSheetByName("Users") || ss.getActiveSheet();
       var rows = sheet.getDataRange().getValues();
       var targetName = String(data.name || "").trim();
       var targetPhone = String(data.phoneNumber || "").replace(/\\D/g, "");
@@ -250,6 +298,7 @@ function doPost(e) {
 
       var newRow = [userName, loginTime, "-", "-"];
       logSheet.appendRow(newRow);
+      appendMonitoringLedgerRow([loginTime, userName, "-", "-", "-", "플랫폼 접속", "플랫폼 접속", "Dr. J 교육 플랫폼 로그인", loginTime + " 접속 완료", "-", "회원 로그인 현황"]);
 
       return ContentService.createTextOutput(JSON.stringify({ result: "success", action: "recordLogin", row: newRow }))
         .setMimeType(ContentService.MimeType.JSON);
@@ -283,6 +332,7 @@ function doPost(e) {
       } else {
         logSheet.appendRow([userName, nowStr, entryText, "-"]);
       }
+      appendMonitoringLedgerRow([entryTime, userName, "-", "-", "-", "강의실 입장", "실시간 강의", lectureTitle, entryText, "-", "회원 로그인 현황"]);
 
       return ContentService.createTextOutput(JSON.stringify({ result: "success", action: "recordRoomEntry", text: entryText }))
         .setMimeType(ContentService.MimeType.JSON);
@@ -316,6 +366,7 @@ function doPost(e) {
       } else {
         logSheet.appendRow([userName, nowStr, "-", downloadText]);
       }
+      appendMonitoringLedgerRow([downloadTime, userName, "-", "-", "-", "교안 다운로드", "교육 교안·실습자료", materialName, downloadText, "-", "회원 로그인 현황"]);
 
       return ContentService.createTextOutput(JSON.stringify({ result: "success", action: "recordDownload", text: downloadText }))
         .setMimeType(ContentService.MimeType.JSON);
@@ -325,6 +376,83 @@ function doPost(e) {
     if (action === "setupLoginStatusSheet") {
       var sheet = setupLoginStatusSheet();
       return ContentService.createTextOutput(JSON.stringify({ result: "success", message: "회원 로그인 현황 시트 준비 완료" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // [ACTION 7-A]: 관리자센터 전체 8개 탭 자동 생성 및 서식 초기화
+    if (action === "setupAllAdminSheets") {
+      var setupRes = setupAllAdminSheets();
+      return ContentService.createTextOutput(JSON.stringify(setupRes))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // [ACTION 7-B]: 실시간 출석 체크 기록 ([출석부] + [모니터링 세분화 원장] 자동 저장)
+    if (action === "recordAttendance") {
+      var attSheet = ensureAdminSheet(ss, "출석부", ["기록 일시", "세션/강의 ID", "강의명", "회원명", "연락처", "회원등급", "출석 상태", "체크 방식"], [160, 150, 220, 110, 140, 90, 100, 130], "#ECFDF5");
+      var attNow = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
+      var checkedAtStr = data.checkedAt || attNow;
+      var lecTitleStr = data.lectureTitle || data.sessionId || "실시간 강의 출석";
+      attSheet.appendRow([
+        checkedAtStr,
+        data.lectureId || data.sessionId || "-",
+        lecTitleStr,
+        data.userName || "",
+        "'" + formatPhoneGAS(data.phoneNumber || ""),
+        data.role || "regular",
+        data.status || "출석 완료",
+        data.checkType || "직접 출석 체크"
+      ]);
+      appendMonitoringLedgerRow([checkedAtStr, data.userName || "", data.role || "-", "-", "-", "실시간 출석 인증", "실시간 강의", lecTitleStr, (data.checkType || "출석") + " (" + (data.status || "출석 완료") + ")", "-", "출석부"]);
+      return ContentService.createTextOutput(JSON.stringify({ result: "success", action: "recordAttendance" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === "startAttendance" || action === "stopAttendance") {
+      ensureAdminSheet(ss, "출석부", ["기록 일시", "세션/강의 ID", "강의명", "회원명", "연락처", "회원등급", "출석 상태", "체크 방식"], [160, 150, 220, 110, 140, 90, 100, 130], "#ECFDF5");
+      return ContentService.createTextOutput(JSON.stringify({ result: "success", action: action }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // [ACTION 7-C]: 관리자센터 전체(출석 / 회원 / 모니터링 / 강의) 시트 탭 일괄 생성 및 동기화
+    if (action === "syncAllAdminSheets") {
+      setupAllAdminSheets();
+      var scope = requestData.scope || "all";
+
+      // 1) 강의별 출석현황 & 출석부
+      if (scope === "all" || scope === "attendance") {
+        var gridSheet = ss.getSheetByName("강의별 출석현황");
+        var gridRows = data.lectureAttendanceGridRows || [];
+        if (gridSheet) {
+          if (gridSheet.getLastRow() > 1) gridSheet.getRange(2, 1, gridSheet.getLastRow() - 1, 13).clearContent();
+          if (gridRows.length > 0) {
+            gridSheet.getRange(2, 1, gridRows.length, 13).setValues(gridRows);
+          }
+        }
+        var attTab = ss.getSheetByName("출석부");
+        var attRows = data.attendanceDetailRows || [];
+        if (attTab && attRows.length > 0) {
+          if (attTab.getLastRow() > 1) attTab.getRange(2, 1, attTab.getLastRow() - 1, 8).clearContent();
+          attTab.getRange(2, 1, attRows.length, 8).setValues(attRows);
+        }
+      }
+
+      // 2) 모니터링 세분화 원장 & 교육지원사업 성과요약
+      if (scope === "all" || scope === "monitoring") {
+        var monTab = ss.getSheetByName("모니터링 세분화 원장");
+        var monRows = data.monitoringLedgerRows || [];
+        if (monTab && monRows.length > 0) {
+          if (monTab.getLastRow() > 1) monTab.getRange(2, 1, monTab.getLastRow() - 1, 11).clearContent();
+          monTab.getRange(2, 1, monRows.length, 11).setValues(monRows);
+        }
+        var grantTab = ss.getSheetByName("교육지원사업 성과요약");
+        var grantRows = data.grantSummaryRows || [];
+        if (grantTab && grantRows.length > 0) {
+          if (grantTab.getLastRow() > 1) grantTab.getRange(2, 1, grantTab.getLastRow() - 1, 5).clearContent();
+          grantTab.getRange(2, 1, grantRows.length, 5).setValues(grantRows);
+        }
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({ result: "success", action: "syncAllAdminSheets", scope: scope }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -540,6 +668,41 @@ export function GoogleSheetConnector() {
   const [cleanResult, setCleanResult] = useState<{ success?: boolean; message?: string } | null>(null);
   const [setupLoading, setSetupLoading] = useState(false);
   const [setupResult, setSetupResult] = useState<{ success?: boolean; message?: string } | null>(null);
+  const [syncAllLoading, setSyncAllLoading] = useState(false);
+  const [syncAllResult, setSyncAllResult] = useState<{ success?: boolean; message?: string } | null>(null);
+
+  const handleSyncAllAdminSheets = async () => {
+    setSyncAllLoading(true);
+    setSyncAllResult(null);
+    try {
+      const res = await fetch('/api/admin/sync-all-sheets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'all' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSyncAllResult({
+          success: true,
+          message: `${data.message} (출석그리드 ${data.counts?.attendanceGrid || 0}강 · 출석상세 ${data.counts?.attendanceDetails || 0}건 · 모니터링원장 ${data.counts?.monitoringLedger || 0}건 반영)`,
+        });
+      } else {
+        setSyncAllResult({
+          success: false,
+          message:
+            data.error ||
+            '최신 Apps Script 코드를 복사해 구글 시트에 [배포 > 새 배포]를 진행해 주세요.',
+        });
+      }
+    } catch (_) {
+      setSyncAllResult({
+        success: false,
+        message: '네트워크 오류가 발생했습니다.',
+      });
+    } finally {
+      setSyncAllLoading(false);
+    }
+  };
 
   const handleSetupLoginStatusSheet = async () => {
     const url = gasUrl.trim() || (typeof window !== 'undefined' ? localStorage.getItem('DR_J_GAS_URL') : '') || '';
@@ -939,6 +1102,62 @@ export function GoogleSheetConnector() {
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
               )}
               <span>{setupResult.message}</span>
+            </div>
+          )}
+        </div>
+
+        {/* [관리자센터 전체 탭 자동 생성 & 일괄 동기화 박스] */}
+        <div className="mt-4 p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 space-y-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+              <h3 className="font-bold text-gray-900">
+                관리자센터 전체(출석 · 회원 · 모니터링 · 성과요약) 시트 탭 자동 생성 &amp; 일괄 저장
+              </h3>
+            </div>
+            <button
+              type="button"
+              disabled={syncAllLoading}
+              onClick={handleSyncAllAdminSheets}
+              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold flex items-center justify-center gap-1.5 transition shadow-sm disabled:opacity-50 shrink-0"
+            >
+              {syncAllLoading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>전체 탭 생성·저장 중...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>전체 8개 시트 탭 자동 생성 &amp; 동기화</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="text-gray-600 leading-relaxed text-[11px] space-y-1">
+            <p>
+              • <strong>자동 생성되는 시트 탭:</strong> <code>Users</code>, <code>동영상 업로드 현황</code>, <code>강의별 출석현황</code>, <code>출석부</code>, <code>회원 로그인 현황</code>, <code>모니터링 세분화 원장</code>, <code>교육지원사업 성과요약</code>, <code>DrJ_질문함</code>
+            </p>
+            <p>
+              • <strong>적용 방법:</strong> 위 <strong>[Apps Script 연동 코드 보기]</strong>의 최신 코드를 구글 시트 Apps Script에 붙여넣고 <strong>[배포 ➔ 새 배포]</strong>를 1회 완료한 뒤 위 버튼을 누르면 모든 탭과 데이터가 자동 생성·저장됩니다.
+            </p>
+          </div>
+
+          {syncAllResult && (
+            <div
+              className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
+                syncAllResult.success
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
+              }`}
+            >
+              {syncAllResult.success ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              )}
+              <span>{syncAllResult.message}</span>
             </div>
           )}
         </div>

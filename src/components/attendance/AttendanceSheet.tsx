@@ -287,20 +287,27 @@ export function AttendanceSheet({ currentUser }: AttendanceSheetProps) {
     } catch (_) {}
   };
 
-  // 구글 시트에 출석부 전송 동기화
+  // 구글 시트에 출석부 & 강의별 출석현황 전송 동기화
   const handleSyncToGoogleSheet = async () => {
     setSheetSyncing(true);
     setSyncMessage(null);
     try {
-      // GAS 웹훅으로 출석부 전체 행 전송
-      const res = await fetch('/api/attendance', { cache: 'no-store' });
+      const res = await fetch('/api/admin/sync-all-sheets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'attendance' }),
+      });
       const data = await res.json();
-      setSyncMessage('구글 시트 [출석부] 시트에 실시간 동기화가 완료되었습니다.');
+      if (res.ok && data.success) {
+        setSyncMessage('구글 시트 [출석부] 및 [강의별 출석현황] 탭에 실시간 동기화가 완료되었습니다.');
+      } else {
+        setSyncMessage(data.error || '구글 시트 Apps Script 최신 배포가 필요합니다.');
+      }
     } catch (_) {
       setSyncMessage('구글 시트 연동 중 오류가 발생했습니다.');
     } finally {
       setSheetSyncing(false);
-      setTimeout(() => setSyncMessage(null), 5000);
+      setTimeout(() => setSyncMessage(null), 6000);
     }
   };
 
